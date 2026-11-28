@@ -67,6 +67,11 @@ const getPreCraftedSparks = (bookId: string, moduleIdx: number): string[] => {
       if (moduleIdx === 1) return ['تله من ناخوبم - تو خوبی (حقارت)', 'تله من خوبم - تو ناخوبی (تکبر)', 'تصمیم آگاهانه به من خوبم - تو خوبی'];
       if (moduleIdx === 2) return ['پاسخ آرام و فکت‌محور بالغ', 'قطع تراکنش متقاطع و پرخاشگری', 'دعوت طرف مقابل به وضعیت بالغ'];
       return ['وقفه ۱۰ ثانیه‌ای قبل از پاسخ', 'شمارش تا ۱۰ برای ورود بالغ', 'پاسخ بالغ در جلسه کاری فردا'];
+    case 'friendship':
+      if (moduleIdx === 0) return ['ستون حس مثبت قوی اما پایداری ضعیف', 'کمرنگ شدن عمل متقابل به خاطر مشغله', 'فاصله گرفتن از یک دوست قدیمی و اصیل'];
+      if (moduleIdx === 1) return ['دوست صمیمی که ماه‌هاست ندیدمش', 'اولویت دادن کار به جای حلقه ۵ نفره', 'بسنده کردن به لایک استوری به جای گفتگو'];
+      if (moduleIdx === 2) return ['رابطه یک‌طرفه و پر از گلایه دائمی', 'دوستی غیرقابل‌پیش‌بینی با تنش پنهان', 'تخلیه انرژی بعد از هر بار معاشرت'];
+      return ['ارسال ویس ۲ دقیقه‌ای صمیمی همین امروز', 'تنظیم قرار قهوه ۴۵ دقیقه‌ای بدون گوشی', 'کاهش زمان معاشرت با رابطه فرساینده'];
     default:
       return ['تأمل در موقعیت واقعی', 'شناسایی نشانه آغازین', 'طراحی اقدام جایگزین'];
   }
@@ -139,6 +144,14 @@ const getUserContextForStep = (
     matched = getVal(['crossed_transaction_cure']);
   } else if (normalized.includes('وقفه') || normalized.includes('۱۰ ثانیه') || normalized.includes('10 ثانیه') || normalized.includes('driver')) {
     matched = getVal(['adult_mastery_protocol_48h']);
+  } else if (normalized.includes('پایداری') || normalized.includes('حس مثبت') || normalized.includes('متقابل') || normalized.includes('lasting') || normalized.includes('positive') || normalized.includes('reciprocal')) {
+    matched = getVal(['target_friend_and_pillar']);
+  } else if (normalized.includes('هسته') || normalized.includes('حلقه') || normalized.includes('رانش') || normalized.includes('۵۰ ساعته') || normalized.includes('circle')) {
+    matched = getVal(['neglected_inner_circle_friend']);
+  } else if (normalized.includes('دوسوگرا') || normalized.includes('نشتی') || normalized.includes('عصبی') || normalized.includes('پوست')) {
+    matched = getVal(['ambivalent_relationship_leak']);
+  } else if (normalized.includes('آیین') || normalized.includes('۴۸ ساعت') || normalized.includes('آزمون')) {
+    matched = getVal(['friendship_micro_ritual_48h']);
   }
 
   if (!matched) return null;

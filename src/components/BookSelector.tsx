@@ -65,7 +65,7 @@ export const BookSelector: React.FC<BookSelectorProps> = ({
       text: 'text-[#e5bf4c]',
       authorColor: 'text-[#8da390]',
       height: 'h-[252px]',
-      width: 'w-[44px] sm:w-[52px]',
+      width: 'w-[38px] sm:w-[50px]',
       emblem: 'explore',
       spineTitle: 'SITUATED',
       authorLastName: 'DUCKWORTH',
@@ -75,7 +75,7 @@ export const BookSelector: React.FC<BookSelectorProps> = ({
       text: 'text-[#211600]',
       authorColor: 'text-[#3d2c02]',
       height: 'h-[246px]',
-      width: 'w-[44px] sm:w-[50px]',
+      width: 'w-[38px] sm:w-[48px]',
       ribbonColor: 'bg-[#8a141b]',
       emblem: 'cyclone',
       spineTitle: 'POWER OF HABIT',
@@ -86,7 +86,7 @@ export const BookSelector: React.FC<BookSelectorProps> = ({
       text: 'text-[#363027]',
       authorColor: 'text-[#5e5343]',
       height: 'h-[238px]',
-      width: 'w-[42px] sm:w-[48px]',
+      width: 'w-[37px] sm:w-[46px]',
       emblem: 'flare',
       spineTitle: 'ATOMIC HABITS',
       authorLastName: 'CLEAR',
@@ -96,7 +96,7 @@ export const BookSelector: React.FC<BookSelectorProps> = ({
       text: 'text-[#f5d989]',
       authorColor: 'text-[#dec1b1]',
       height: 'h-[248px]',
-      width: 'w-[44px] sm:w-[52px]',
+      width: 'w-[38px] sm:w-[50px]',
       emblem: 'psychology',
       spineTitle: 'FAST & SLOW',
       authorLastName: 'KAHNEMAN',
@@ -106,7 +106,7 @@ export const BookSelector: React.FC<BookSelectorProps> = ({
       text: 'text-[#eec54d]',
       authorColor: 'text-[#8ba2c4]',
       height: 'h-[240px]',
-      width: 'w-[44px] sm:w-[50px]',
+      width: 'w-[38px] sm:w-[48px]',
       ribbonColor: 'bg-[#8cb1dd]',
       emblem: 'forum',
       spineTitle: 'CRUCIAL TALKS',
@@ -117,7 +117,7 @@ export const BookSelector: React.FC<BookSelectorProps> = ({
       text: 'text-[#fce59f]',
       authorColor: 'text-[#f5c69d]',
       height: 'h-[244px]',
-      width: 'w-[44px] sm:w-[50px]',
+      width: 'w-[38px] sm:w-[48px]',
       ribbonColor: 'bg-[#e69d24]',
       emblem: 'lightbulb',
       spineTitle: 'CREATIVE CONF',
@@ -128,11 +128,22 @@ export const BookSelector: React.FC<BookSelectorProps> = ({
       text: 'text-[#fde68a]',
       authorColor: 'text-[#93c5fd]',
       height: 'h-[246px]',
-      width: 'w-[44px] sm:w-[52px]',
+      width: 'w-[38px] sm:w-[50px]',
       ribbonColor: 'bg-[#38bdf8]',
       emblem: 'handshake',
       spineTitle: "I'M OK YOU'RE OK",
       authorLastName: 'HARRIS',
+    },
+    'friendship': {
+      bg: 'bg-[#5c1d2e]',
+      text: 'text-[#fde68a]',
+      authorColor: 'text-[#fda4af]',
+      height: 'h-[242px]',
+      width: 'w-[38px] sm:w-[48px]',
+      ribbonColor: 'bg-[#f43f5e]',
+      emblem: 'favorite',
+      spineTitle: 'FRIENDSHIP',
+      authorLastName: 'DENWORTH',
     },
   };
 
@@ -159,7 +170,7 @@ export const BookSelector: React.FC<BookSelectorProps> = ({
       {/* ========================================================= */}
       <div className="w-full flex flex-col items-center">
         {/* Bookshelf Cavity (Recess) */}
-        <div className="relative w-full h-[290px] sm:h-[305px] bg-gradient-to-b from-[#090b0e] via-[#13100d] to-[#1c1611] rounded-t-2xl px-1.5 sm:px-6 flex items-end justify-center gap-1.5 sm:gap-4 border-t border-x border-[#2d1d13]/50 shadow-[inset_0_8px_30px_rgba(0,0,0,0.85)]">
+        <div className="relative w-full h-[290px] sm:h-[305px] bg-gradient-to-b from-[#090b0e] via-[#13100d] to-[#1c1611] rounded-t-2xl px-1 sm:px-5 flex items-end justify-center gap-1 sm:gap-3 border-t border-x border-[#2d1d13]/50 shadow-[inset_0_8px_30px_rgba(0,0,0,0.85)]">
           {/* Subtle Warm Amber Glow Behind Spines */}
           <div className="absolute inset-0 pointer-events-none bg-[radial-gradient(ellipse_at_50%_100%,rgba(242,202,80,0.12)_0%,transparent_60%)]" />
 
@@ -233,7 +244,7 @@ export const BookSelector: React.FC<BookSelectorProps> = ({
                   {/* Bottom Author Stamp */}
                   <div className="shrink-0 flex flex-col items-center gap-0.5 mt-1 px-0.5 max-w-full">
                     <span
-                      className={`font-sans text-[7.5px] sm:text-[8.5px] ${style.authorColor} font-bold tracking-tight sm:tracking-normal uppercase select-none`}
+                      className={`font-sans text-[5.8px] sm:text-[8px] ${style.authorColor} font-bold tracking-tighter sm:tracking-tight uppercase select-none`}
                     >
                       {style.authorLastName}
                     </span>
