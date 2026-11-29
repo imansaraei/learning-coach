@@ -42,7 +42,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                 کلید Gemini شما
               </h3>
               <p className="font-sans text-xs text-secondary">
-                مربی با کلید خود شما کار می‌کند
+                برای مربی و خوانش صوتی
               </p>
             </div>
           </div>
@@ -62,7 +62,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
             <span>کلید رایگان از Google AI Studio</span>
           </div>
           <p className="text-on-surface-variant leading-relaxed text-xs">
-            برای گفتگو با مربی، هر کاربر کلید Gemini خودش را وارد می‌کند. طرح رایگان گوگل تعداد درخواست روزانهٔ محدودی دارد و هر فصل حدود ۲ تا ۳ درخواست است. اگر سهمیه تمام شود، فردا دوباره باز می‌شود.
+            اگر مدیر برای شما کلید گذاشته باشد، لازم نیست کاری کنید. کلیدی که اینجا وارد کنید جای کلید مدیر استفاده می‌شود. طرح رایگان گوگل تعداد درخواست روزانهٔ محدودی دارد و هر فصل حدود ۲ تا ۳ درخواست است.
           </p>
           <div className="flex items-center gap-2 pt-1 text-xs text-primary">
             <ShieldCheck className="w-4 h-4" />
@@ -74,7 +74,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
         <form onSubmit={handleSave} className="space-y-4 font-sans">
           <div>
             <label className="block text-xs font-bold text-on-surface mb-1.5 font-vazir">
-              کلید Google Gemini API شما:
+              کلید Google Gemini API شما (اختیاری اگر مدیر برایتان کلید گذاشته باشد):
             </label>
             <input
               type="password"

@@ -1,12 +1,8 @@
 // Cloudflare Pages Function: /api/admin/users
 // Admin user management: List, Create, Reset Password, Delete
-// Protected by hardcoded admin password: @Lambo6509
+// Requires an admin session token from /api/admin/login.
+import { Env, geminiKeyFor, isAdmin } from '../../../src/server/auth';
 
-interface Env {
-  USERS_KV?: any;
-}
-
-const ADMIN_PASSWORD = '@Lambo6509';
 const KV_USERS_KEY = 'learning_coach_registered_users_v1';
 
 interface StoredUser {
@@ -44,22 +40,24 @@ async function saveUsersList(env: Env, users: StoredUser[]): Promise<void> {
   await env.USERS_KV.put(KV_USERS_KEY, JSON.stringify(users));
 }
 
-function verifyAdmin(request: Request): boolean {
-  const authHeader = request.headers.get('X-Admin-Password');
-  return authHeader === ADMIN_PASSWORD;
-}
 
 // GET /api/admin/users - List all users
 export const onRequestGet = async ({ request, env }: { request: Request; env: Env }) => {
-  if (!verifyAdmin(request)) {
-    return new Response(JSON.stringify({ error: 'UNAUTHORIZED', message: 'Invalid admin password.' }), {
+  if (!(await isAdmin(env, request))) {
+    return new Response(JSON.stringify({ error: 'UNAUTHORIZED', message: 'Admin sign-in required.' }), {
       status: 401,
       headers: { 'Content-Type': 'application/json' }
     });
   }
 
   const users = await getUsersList(env);
-  const sanitized = users.map(({ passwordHash, ...safe }) => safe);
+  // Only the last 4 characters of a user's Gemini key ever leave the server.
+  const sanitized = await Promise.all(
+    users.map(async ({ passwordHash, ...safe }) => {
+      const key = env.USERS_KV ? await env.USERS_KV.get(geminiKeyFor(safe.username)) : null;
+      return { ...safe, geminiKeyLast4: key ? key.slice(-4) : null };
+    })
+  );
 
   return new Response(JSON.stringify({ users: sanitized }), {
     headers: { 'Content-Type': 'application/json' }
@@ -68,8 +66,8 @@ export const onRequestGet = async ({ request, env }: { request: Request; env: En
 
 // POST /api/admin/users - Create new user
 export const onRequestPost = async ({ request, env }: { request: Request; env: Env }) => {
-  if (!verifyAdmin(request)) {
-    return new Response(JSON.stringify({ error: 'UNAUTHORIZED', message: 'Invalid admin password.' }), {
+  if (!(await isAdmin(env, request))) {
+    return new Response(JSON.stringify({ error: 'UNAUTHORIZED', message: 'Admin sign-in required.' }), {
       status: 401,
       headers: { 'Content-Type': 'application/json' }
     });
@@ -131,8 +129,8 @@ export const onRequestPost = async ({ request, env }: { request: Request; env: E
 
 // PUT /api/admin/users - Reset user password to a generic one and enforce first-login reset
 export const onRequestPut = async ({ request, env }: { request: Request; env: Env }) => {
-  if (!verifyAdmin(request)) {
-    return new Response(JSON.stringify({ error: 'UNAUTHORIZED', message: 'Invalid admin password.' }), {
+  if (!(await isAdmin(env, request))) {
+    return new Response(JSON.stringify({ error: 'UNAUTHORIZED', message: 'Admin sign-in required.' }), {
       status: 401,
       headers: { 'Content-Type': 'application/json' }
     });
@@ -179,8 +177,8 @@ export const onRequestPut = async ({ request, env }: { request: Request; env: En
 
 // DELETE /api/admin/users - Delete user
 export const onRequestDelete = async ({ request, env }: { request: Request; env: Env }) => {
-  if (!verifyAdmin(request)) {
-    return new Response(JSON.stringify({ error: 'UNAUTHORIZED', message: 'Invalid admin password.' }), {
+  if (!(await isAdmin(env, request))) {
+    return new Response(JSON.stringify({ error: 'UNAUTHORIZED', message: 'Admin sign-in required.' }), {
       status: 401,
       headers: { 'Content-Type': 'application/json' }
     });
@@ -200,6 +198,7 @@ export const onRequestDelete = async ({ request, env }: { request: Request; env:
     let users = await getUsersList(env);
     users = users.filter((u) => u.username.toLowerCase() !== username);
     await saveUsersList(env, users);
+    await env.USERS_KV?.delete(geminiKeyFor(username));
 
     return new Response(JSON.stringify({ success: true, deletedUsername: username }), {
       headers: { 'Content-Type': 'application/json' }

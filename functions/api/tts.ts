@@ -1,10 +1,7 @@
 // Cloudflare Pages Function: /api/tts
-// Natural Iranian Persian (Farsi) Text-to-Speech via Gemini 3.8 Flash TTS
-
-interface Env {
-  GEMINI_API_KEY?: string;
-  USERS_KV?: any;
-}
+// Natural Iranian Persian (Farsi) Text-to-Speech via Gemini 3.8 Flash TTS.
+// Uses the reader's Gemini key: their own from Settings, else the one the admin set.
+import { resolveGeminiKey, Env } from '../../src/server/auth';
 
 export const onRequestPost = async ({ request, env }: { request: Request; env: Env }) => {
   try {
@@ -18,15 +15,15 @@ export const onRequestPost = async ({ request, env }: { request: Request; env: E
       });
     }
 
-    const apiKey = env.GEMINI_API_KEY || clientApiKey;
+    const apiKey = await resolveGeminiKey(env, request, clientApiKey);
 
     if (!apiKey) {
       return new Response(
         JSON.stringify({
           error: 'NO_API_KEY',
-          message: 'No Gemini API key available. Please provide API key in app settings or admin portal.'
+          message: 'No Gemini key for this reader.'
         }),
-        { status: 400, headers: { 'Content-Type': 'application/json' } }
+        { status: 401, headers: { 'Content-Type': 'application/json' } }
       );
     }
 
@@ -65,7 +62,7 @@ export const onRequestPost = async ({ request, env }: { request: Request; env: E
     };
 
     const upstreamRes = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/interactions?key=${apiKey}`,
+      `https://generativelanguage.googleapis.com/v1beta/interactions?key=${encodeURIComponent(apiKey)}`,
       {
         method: 'POST',
         headers: {

@@ -114,6 +114,7 @@ export type CoachFailure = 'no_key' | 'invalid_key' | 'quota' | 'unavailable';
 
 /** Maps an HTTP status (and error text) from /api/coach or Gemini to what the reader should be told. */
 export function classifyCoachFailure(status: number, detail = ''): CoachFailure {
+  if (detail.includes('NO_API_KEY')) return 'no_key';
   if (status === 429) return 'quota';
   if (status === 401 || status === 403) return 'invalid_key';
   if (status === 400 && /API[ _]?key/i.test(detail)) return 'invalid_key';

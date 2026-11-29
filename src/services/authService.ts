@@ -1,8 +1,10 @@
 import { User } from '../types/auth';
 
-const ADMIN_PASSWORD = '@Lambo6509';
 const STORAGE_CURRENT_USER = 'learning_coach_current_user_v1';
-const STORAGE_IS_ADMIN = 'learning_coach_is_admin_v1';
+const STORAGE_SESSION_TOKEN = 'learning_coach_session_token_v1';
+const STORAGE_ADMIN_TOKEN = 'learning_coach_admin_token_v1';
+// Marks a sign-in made without the server (vite dev); the server ignores it.
+const LOCAL_SESSION_TOKEN = 'local';
 const LOCAL_USERS_KEY = 'learning_coach_local_users_fallback_v1';
 
 interface LocalUserRecord extends User {
@@ -36,37 +38,97 @@ function saveLocalUsers(users: LocalUserRecord[]): void {
 }
 
 class AuthService {
+  /** The signed-in user. A user saved before sessions existed has no token and counts as signed out. */
   public getCurrentUser(): User | null {
     try {
       const raw = localStorage.getItem(STORAGE_CURRENT_USER);
-      return raw ? JSON.parse(raw) : null;
+      return raw && localStorage.getItem(STORAGE_SESSION_TOKEN) ? JSON.parse(raw) : null;
     } catch {
       return null;
     }
   }
 
-  public setCurrentUser(user: User | null): void {
+  /** Saves the user; a token is only replaced when one is given. Passing null signs out locally. */
+  public setCurrentUser(user: User | null, token?: string): void {
     if (user) {
       localStorage.setItem(STORAGE_CURRENT_USER, JSON.stringify(user));
+      if (token) localStorage.setItem(STORAGE_SESSION_TOKEN, token);
     } else {
       localStorage.removeItem(STORAGE_CURRENT_USER);
+      localStorage.removeItem(STORAGE_SESSION_TOKEN);
     }
+  }
+
+  /** `Authorization` header for the signed-in reader, so the server can find their Gemini key. */
+  public sessionHeaders(): Record<string, string> {
+    const token = localStorage.getItem(STORAGE_SESSION_TOKEN);
+    return token && token !== LOCAL_SESSION_TOKEN ? { Authorization: `Bearer ${token}` } : {};
   }
 
   public isAdminLoggedIn(): boolean {
-    return sessionStorage.getItem(STORAGE_IS_ADMIN) === 'true';
+    return Boolean(sessionStorage.getItem(STORAGE_ADMIN_TOKEN));
   }
 
-  public adminLogin(password: string): boolean {
-    if (password === ADMIN_PASSWORD) {
-      sessionStorage.setItem(STORAGE_IS_ADMIN, 'true');
-      return true;
+  private adminHeaders(): Record<string, string> {
+    return { Authorization: `Bearer ${sessionStorage.getItem(STORAGE_ADMIN_TOKEN) || ''}` };
+  }
+
+  /** An expired admin session: forget the token so the panel asks for the password again. */
+  private checkAdminResponse(res: Response): void {
+    if (res.status === 401) sessionStorage.removeItem(STORAGE_ADMIN_TOKEN);
+  }
+
+  /** Checks the admin password on the server (Cloudflare secret ADMIN_PASSWORD). */
+  public async adminLogin(password: string): Promise<{ success: boolean; error?: string }> {
+    try {
+      const res = await fetch('/api/admin/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password })
+      });
+      const data = (await res.json()) as any;
+      if (res.ok && data.token) {
+        sessionStorage.setItem(STORAGE_ADMIN_TOKEN, data.token);
+        return { success: true };
+      }
+      return { success: false, error: data.message || 'گذرواژه مدیر نادرست است.' };
+    } catch {
+      return { success: false, error: 'اتصال به سرور برقرار نشد. دوباره امتحان کنید.' };
     }
-    return false;
   }
 
   public adminLogout(): void {
-    sessionStorage.removeItem(STORAGE_IS_ADMIN);
+    fetch('/api/admin/login', { method: 'DELETE', headers: this.adminHeaders() }).catch(() => {});
+    sessionStorage.removeItem(STORAGE_ADMIN_TOKEN);
+  }
+
+  /** Sets the Gemini key used for one user. The key goes to the server and is never read back. */
+  public async adminSetGeminiKey(username: string, apiKey: string): Promise<{ success: boolean; error?: string }> {
+    try {
+      const res = await fetch('/api/admin/gemini-key', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', ...this.adminHeaders() },
+        body: JSON.stringify({ username, apiKey })
+      });
+      this.checkAdminResponse(res);
+      const data = (await res.json()) as any;
+      return res.ok ? { success: true } : { success: false, error: data.message || 'ذخیرهٔ کلید انجام نشد.' };
+    } catch {
+      return { success: false, error: 'اتصال به سرور برقرار نشد. دوباره امتحان کنید.' };
+    }
+  }
+
+  public async adminRemoveGeminiKey(username: string): Promise<boolean> {
+    try {
+      const res = await fetch(`/api/admin/gemini-key?username=${encodeURIComponent(username)}`, {
+        method: 'DELETE',
+        headers: this.adminHeaders()
+      });
+      this.checkAdminResponse(res);
+      return res.ok;
+    } catch {
+      return false;
+    }
   }
 
   // --- Admin API operations ---
@@ -74,8 +136,10 @@ class AuthService {
   public async adminGetUsers(): Promise<User[]> {
     try {
       const res = await fetch('/api/admin/users', {
-        headers: { 'X-Admin-Password': ADMIN_PASSWORD }
+        headers: this.adminHeaders()
       });
+      this.checkAdminResponse(res);
+      if (res.status === 401) return [];
       if (res.ok) {
         const data = await res.json() as any;
         if (Array.isArray(data.users)) {
@@ -105,7 +169,7 @@ class AuthService {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'X-Admin-Password': ADMIN_PASSWORD
+          ...this.adminHeaders()
         },
         body: JSON.stringify({
           username: cleanUsername,
@@ -114,6 +178,7 @@ class AuthService {
         })
       });
 
+      this.checkAdminResponse(res);
       if (res.ok) {
         const data = await res.json() as any;
         return { success: true, user: data.user };
@@ -161,7 +226,7 @@ class AuthService {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
-          'X-Admin-Password': ADMIN_PASSWORD
+          ...this.adminHeaders()
         },
         body: JSON.stringify({
           username: cleanUsername,
@@ -169,9 +234,13 @@ class AuthService {
         })
       });
 
+      this.checkAdminResponse(res);
+      const data = await res.json() as any;
       if (res.ok) {
-        const data = await res.json() as any;
         return { success: true, genericPassword: data.genericPassword || cleanPassword };
+      }
+      if (data.error !== 'KV_NOT_BOUND') {
+        return { success: false, error: data.message || 'بازنشانی گذرواژه انجام نشد.' };
       }
     } catch (e) {
       console.warn('Using local fallback for password reset:', e);
@@ -196,9 +265,11 @@ class AuthService {
     try {
       const res = await fetch(`/api/admin/users?username=${encodeURIComponent(cleanUsername)}`, {
         method: 'DELETE',
-        headers: { 'X-Admin-Password': ADMIN_PASSWORD }
+        headers: this.adminHeaders()
       });
+      this.checkAdminResponse(res);
       if (res.ok) return true;
+      if (res.status !== 503) return false;
     } catch (e) {
       console.warn('Using local fallback for delete user:', e);
     }
@@ -227,7 +298,7 @@ class AuthService {
 
       if (res.ok) {
         const data = await res.json() as any;
-        this.setCurrentUser(data.user);
+        this.setCurrentUser(data.user, data.token);
         return {
           success: true,
           user: data.user,
@@ -259,7 +330,7 @@ class AuthService {
     saveLocalUsers(locals);
 
     const { passwordHash: _, ...safeUser } = user;
-    this.setCurrentUser(safeUser);
+    this.setCurrentUser(safeUser, LOCAL_SESSION_TOKEN);
 
     return {
       success: true,
@@ -290,8 +361,9 @@ class AuthService {
 
       if (res.ok) {
         const data = await res.json() as any;
-        this.setCurrentUser(data.user);
-        return { success: true, user: data.user };
+        const user = { ...this.getCurrentUser(), ...data.user };
+        this.setCurrentUser(user);
+        return { success: true, user };
       } else {
         const err = await res.json() as any;
         if (err.error !== 'KV_NOT_BOUND') {
@@ -325,6 +397,7 @@ class AuthService {
   }
 
   public logout(): void {
+    fetch('/api/auth/logout', { method: 'POST', headers: this.sessionHeaders() }).catch(() => {});
     this.setCurrentUser(null);
   }
 }

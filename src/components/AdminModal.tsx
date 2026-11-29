@@ -47,9 +47,11 @@ export const AdminModal: React.FC<AdminModalProps> = ({ isOpen, onClose, onUserC
   const [genericPassword, setGenericPassword] = useState('Reset@1234');
   const [resetNotice, setResetNotice] = useState<string | null>(null);
 
-  // Global API Key configuration
-  const [apiKey, setApiKey] = useState(() => localStorage.getItem('gemini_api_key') || '');
-  const [apiKeySaved, setApiKeySaved] = useState(false);
+  // Per-user Gemini key dialog
+  const [keyTargetUser, setKeyTargetUser] = useState<User | null>(null);
+  const [keyInput, setKeyInput] = useState('');
+  const [keyError, setKeyError] = useState<string | null>(null);
+  const [keyNotice, setKeyNotice] = useState<string | null>(null);
 
   useEffect(() => {
     if (isOpen) {
@@ -68,21 +70,23 @@ export const AdminModal: React.FC<AdminModalProps> = ({ isOpen, onClose, onUserC
       setUsers(list);
     } finally {
       setLoadingUsers(false);
+      // The admin session may have expired; ask for the password again.
+      if (!authService.isAdminLoggedIn()) setIsAdminAuthenticated(false);
     }
   };
 
   if (!isOpen) return null;
 
-  const handleAdminAuthSubmit = (e: React.FormEvent) => {
+  const handleAdminAuthSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setAdminAuthError(null);
-    const success = authService.adminLogin(adminPasswordInput.trim());
-    if (success) {
+    const res = await authService.adminLogin(adminPasswordInput.trim());
+    if (res.success) {
       setIsAdminAuthenticated(true);
       setAdminPasswordInput('');
       loadUsers();
     } else {
-      setAdminAuthError('گذرواژه مدیر نادرست است.');
+      setAdminAuthError(res.error || 'گذرواژه مدیر نادرست است.');
     }
   };
 
@@ -155,14 +159,35 @@ export const AdminModal: React.FC<AdminModalProps> = ({ isOpen, onClose, onUserC
     }
   };
 
-  const handleSaveApiKey = () => {
-    if (apiKey.trim()) {
-      localStorage.setItem('gemini_api_key', apiKey.trim());
+  const openKeyDialog = (user: User) => {
+    setKeyTargetUser(user);
+    setKeyInput('');
+    setKeyError(null);
+  };
+
+  const handleSaveGeminiKey = async () => {
+    if (!keyTargetUser) return;
+    const res = await authService.adminSetGeminiKey(keyTargetUser.username, keyInput.trim());
+    if (res.success) {
+      setKeyNotice(`کلید Gemini برای «${keyTargetUser.username}» ذخیره شد. از ورود بعدی کاربر استفاده می‌شود.`);
+      setKeyTargetUser(null);
+      setKeyInput('');
+      loadUsers();
     } else {
-      localStorage.removeItem('gemini_api_key');
+      setKeyError(res.error || 'ذخیرهٔ کلید انجام نشد.');
     }
-    setApiKeySaved(true);
-    setTimeout(() => setApiKeySaved(false), 2500);
+  };
+
+  const handleRemoveGeminiKey = async () => {
+    if (!keyTargetUser) return;
+    if (!window.confirm(`کلید Gemini کاربر «${keyTargetUser.username}» حذف شود؟ مربی برای او کار نمی‌کند مگر اینکه خودش کلید وارد کند.`)) return;
+    if (await authService.adminRemoveGeminiKey(keyTargetUser.username)) {
+      setKeyNotice(`کلید Gemini کاربر «${keyTargetUser.username}» حذف شد.`);
+      setKeyTargetUser(null);
+      loadUsers();
+    } else {
+      setKeyError('حذف کلید انجام نشد.');
+    }
   };
 
   const handleCopySnippet = (text: string) => {
@@ -233,37 +258,6 @@ export const AdminModal: React.FC<AdminModalProps> = ({ isOpen, onClose, onUserC
         ) : (
           /* --- Phase 2: Full Admin Dashboard --- */
           <div className="space-y-8">
-            {/* Global API Key Configuration */}
-            <div className="bg-surface-container/50 border border-outline-variant/30 rounded-xl p-4 space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="font-sans text-xs font-bold text-on-surface flex items-center gap-1.5">
-                  <Sparkles className="w-3.5 h-3.5 text-primary" />
-                  <span>کلید Gemini API (فعال‌سازی صوت طبیعی فارسی و مربی زنده)</span>
-                </span>
-                {apiKeySaved && (
-                  <span className="text-[11px] text-emerald-400 font-sans flex items-center gap-1">
-                    <CheckCircle2 className="w-3 h-3" /> ذخیره شد
-                  </span>
-                )}
-              </div>
-              <div className="flex gap-2">
-                <input
-                  type="password"
-                  placeholder="AIzaSy..."
-                  value={apiKey}
-                  onChange={(e) => setApiKey(e.target.value)}
-                  className="flex-1 bg-surface-container-high border border-outline-variant/50 focus:border-primary rounded-lg px-3 py-1.5 text-xs text-left [direction:ltr] outline-none"
-                />
-                <button
-                  type="button"
-                  onClick={handleSaveApiKey}
-                  className="px-4 py-1.5 rounded-lg bg-surface-container-highest hover:bg-primary hover:text-on-primary text-xs font-medium transition-all"
-                >
-                  ذخیره
-                </button>
-              </div>
-            </div>
-
             {/* User Generator Form */}
             <div className="bg-surface-container/40 border border-outline-variant/30 rounded-xl p-5 space-y-4">
               <h3 className="font-garamond text-base sm:text-lg font-bold text-primary flex items-center gap-2">
@@ -422,6 +416,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({ isOpen, onClose, onUserC
                       <tr>
                         <th className="py-2.5 px-3 font-medium">نام کاربری</th>
                         <th className="py-2.5 px-3 font-medium">وضعیت گذرواژه</th>
+                        <th className="py-2.5 px-3 font-medium">کلید Gemini</th>
                         <th className="py-2.5 px-3 font-medium">تاریخ ایجاد</th>
                         <th className="py-2.5 px-3 font-medium text-left">عملیات</th>
                       </tr>
@@ -442,6 +437,24 @@ export const AdminModal: React.FC<AdminModalProps> = ({ isOpen, onClose, onUserC
                                 فعال و امن
                               </span>
                             )}
+                          </td>
+                          <td className="py-2.5 px-3">
+                            <button
+                              type="button"
+                              onClick={() => openKeyDialog(u)}
+                              className={`text-[10px] px-2 py-0.5 rounded-full border transition-all ${
+                                u.geminiKeyLast4
+                                  ? 'text-emerald-400 bg-emerald-950/40 border-emerald-600/30 hover:border-emerald-400'
+                                  : 'text-secondary bg-surface-container-high border-outline-variant/40 hover:text-primary hover:border-primary'
+                              }`}
+                              title={u.geminiKeyLast4 ? 'تعویض یا حذف کلید' : 'افزودن کلید'}
+                            >
+                              {u.geminiKeyLast4 ? (
+                                <span className="font-mono [direction:ltr] inline-block">••••{u.geminiKeyLast4}</span>
+                              ) : (
+                                'افزودن کلید'
+                              )}
+                            </button>
                           </td>
                           <td className="py-2.5 px-3 text-secondary text-[11px]">
                             {new Date(u.createdAt).toLocaleDateString('fa-IR')}
@@ -476,6 +489,77 @@ export const AdminModal: React.FC<AdminModalProps> = ({ isOpen, onClose, onUserC
                 </div>
               )}
             </div>
+
+            {keyNotice && (
+              <div role="status" className="text-xs text-emerald-400 bg-emerald-950/30 border border-emerald-600/30 rounded-lg px-3 py-2">
+                {keyNotice}
+              </div>
+            )}
+
+            {/* Per-user Gemini key dialog */}
+            {keyTargetUser && (
+              <div className="fixed inset-0 z-60 flex items-center justify-center bg-black/60 p-4">
+                <div className="bg-[#181b22] border border-primary/40 rounded-xl p-5 max-w-sm w-full space-y-4 shadow-xl">
+                  <div className="flex items-center gap-2 text-primary font-bold text-sm">
+                    <Sparkles className="w-4 h-4" />
+                    <span>کلید Gemini برای {keyTargetUser.username}</span>
+                  </div>
+                  <p className="text-xs text-secondary leading-relaxed">
+                    مربی و خوانش صوتی برای این کاربر با این کلید کار می‌کنند. کلید روی سرور ذخیره می‌شود و دیگر نمایش داده نمی‌شود؛ فقط ۴ نویسهٔ آخرش دیده می‌شود. اگر کاربر در تنظیمات کلید خودش را وارد کند، کلید خودش استفاده می‌شود.
+                  </p>
+                  {keyTargetUser.geminiKeyLast4 && (
+                    <p className="text-xs text-on-surface">
+                      کلید فعلی: <span className="font-mono [direction:ltr] inline-block">••••{keyTargetUser.geminiKeyLast4}</span>
+                    </p>
+                  )}
+                  <div>
+                    <label htmlFor="admin-gemini-key" className="text-[11px] text-secondary mb-1 block">
+                      {keyTargetUser.geminiKeyLast4 ? 'کلید جدید:' : 'کلید Gemini:'}
+                    </label>
+                    <input
+                      id="admin-gemini-key"
+                      type="password"
+                      autoComplete="off"
+                      value={keyInput}
+                      onChange={(e) => setKeyInput(e.target.value)}
+                      placeholder="AIzaSy..."
+                      className="w-full bg-surface-container border border-outline-variant/50 focus:border-primary rounded-lg px-3 py-1.5 text-xs font-mono text-left [direction:ltr] outline-none"
+                    />
+                  </div>
+                  {keyError && <p role="alert" className="text-xs text-rose-400">{keyError}</p>}
+                  <div className="flex items-center justify-between gap-2 pt-2">
+                    {keyTargetUser.geminiKeyLast4 ? (
+                      <button
+                        type="button"
+                        onClick={handleRemoveGeminiKey}
+                        className="px-3 py-1.5 rounded-lg text-xs text-rose-400 hover:bg-rose-950/40"
+                      >
+                        حذف کلید
+                      </button>
+                    ) : (
+                      <span />
+                    )}
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setKeyTargetUser(null)}
+                        className="px-3 py-1.5 rounded-lg text-xs text-secondary hover:bg-surface-container"
+                      >
+                        انصراف
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleSaveGeminiKey}
+                        disabled={!keyInput.trim()}
+                        className="px-4 py-1.5 rounded-lg bg-primary text-on-primary font-bold text-xs disabled:opacity-40"
+                      >
+                        ذخیرهٔ کلید
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
 
             {/* Reset Password Confirmation Dialog */}
             {resetTargetUser && (

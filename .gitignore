@@ -30,3 +30,6 @@ dist-ssr
 
 # Cloudflare
 .wrangler
+
+# Local Cloudflare secrets (wrangler pages dev)
+.dev.vars
