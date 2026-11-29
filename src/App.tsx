@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { BOOKS_CURRICULUM } from './data/booksCurriculum';
-import { BookCurriculum, DynamicCoachingResult } from './types/curriculum';
+import { BookCurriculum } from './types/curriculum';
 import { User } from './types/auth';
 import { authService } from './services/authService';
 import { Header } from './components/Header';
@@ -86,27 +86,12 @@ export const App: React.FC = () => {
     setViewMode('catalog');
   };
 
-  const handleCompleteModuleTurn = (result: DynamicCoachingResult) => {
+  const handleUpdateBookState = (update: (state: Record<string, any>) => Record<string, any>) => {
     if (!currentBook) return;
-
-    setSavedStates((prev) => {
-      const bookState = prev[currentBook.id] || currentBook.initialUserState;
-      const existingAuthored = bookState.authoredModules || {};
-      const nextIdx = currentModuleIndex + 1;
-      const updatedAuthored = result.generated_next_module
-        ? { ...existingAuthored, [nextIdx]: result.generated_next_module }
-        : existingAuthored;
-
-      return {
-        ...prev,
-        [currentBook.id]: {
-          ...bookState,
-          ...result.updated_user_state,
-          authoredModules: updatedAuthored,
-          status: result.is_final_blueprint ? 'completed_blueprint' : 'in_progress'
-        }
-      };
-    });
+    setSavedStates((prev) => ({
+      ...prev,
+      [currentBook.id]: update(prev[currentBook.id] || currentBook.initialUserState)
+    }));
   };
 
   const handleGoToNextModule = () => {
@@ -128,8 +113,7 @@ export const App: React.FC = () => {
       return {
         ...prev,
         [currentBook.id]: {
-          ...currentBook.initialUserState,
-          authoredModules: {}
+          ...currentBook.initialUserState
         }
       };
     });
@@ -210,8 +194,7 @@ export const App: React.FC = () => {
             book={currentBook}
             moduleIndex={currentModuleIndex}
             userState={activeUserState}
-            authoredModules={activeUserState.authoredModules || {}}
-            onCompleteModuleTurn={handleCompleteModuleTurn}
+            onUpdateBookState={handleUpdateBookState}
             onGoToNextModule={handleGoToNextModule}
             onShowBlueprint={handleShowBlueprint}
             onCloseBook={handleBackToBooks}

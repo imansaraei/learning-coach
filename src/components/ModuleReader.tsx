@@ -1,23 +1,18 @@
 import React, { useState, useEffect, useRef } from 'react';
-import {
-  BookCurriculum,
-  ModuleData,
-  DynamicCoachingResult,
-  GeneratedModuleContent
-} from '../types/curriculum';
+import { BookCurriculum, ModuleData } from '../types/curriculum';
 import { speechService } from '../services/speechService';
-import { generateCoachingResponse } from '../services/geminiService';
+import { askCoach } from '../services/geminiService';
+import { ChatTurn } from '../services/coachPrompt';
 import { playPageTurnSound } from '../services/soundService';
 import { LivingInkText } from './LivingInkText';
 import { twMerge } from 'tailwind-merge';
-import { Mic, MicOff, Volume2, VolumeX, ArrowLeft, X, Check } from 'lucide-react';
+import { Mic, MicOff, Volume2, VolumeX, ArrowLeft, X, Check, RotateCw } from 'lucide-react';
 
 interface ModuleReaderProps {
   book: BookCurriculum;
   moduleIndex: number;
   userState: Record<string, any>;
-  authoredModules?: Record<number, GeneratedModuleContent>;
-  onCompleteModuleTurn: (result: DynamicCoachingResult) => void;
+  onUpdateBookState: (update: (state: Record<string, any>) => Record<string, any>) => void;
   onGoToNextModule: () => void;
   onShowBlueprint: () => void;
   onCloseBook: () => void;
@@ -25,13 +20,18 @@ interface ModuleReaderProps {
   onToggleAudioMute: () => void;
 }
 
-type Phase = 'read' | 'write' | 'feedback';
+/** What is stored per chapter under userState.chapters[index]. */
+interface ChapterRecord {
+  conversation: ChatTurn[];
+  complete?: boolean;
+  offline?: boolean;
+  summary?: string;
+  bridgeToNext?: string;
+}
 
-const PHASES: { id: Phase; label: string }[] = [
-  { id: 'read', label: 'خواندن' },
-  { id: 'write', label: 'نوشتن' },
-  { id: 'feedback', label: 'بازخورد' }
-];
+type Phase = 'read' | 'coach';
+
+const STEPS = ['خواندن', 'گفتگو', 'جمع‌بندی'];
 
 const fa = (n: number) => n.toLocaleString('fa-IR');
 
@@ -77,100 +77,17 @@ const getPreCraftedSparks = (bookId: string, moduleIdx: number): string[] => {
   }
 };
 
-// Helper to extract personalized user context for diagram steps
-const getUserContextForStep = (
-  stepLabel: string,
-  userState: Record<string, any>
-): string | null => {
-  if (!userState || Object.keys(userState).length === 0) return null;
-
-  const normalized = stepLabel.toLowerCase();
-
-  const getVal = (keys: string[]): string | null => {
-    for (const key of keys) {
-      const val = userState[key];
-      if (typeof val === 'string' && val.trim().length > 0) {
-        return val.trim();
-      }
-    }
-    return null;
-  };
-
-  let matched: string | null = null;
-
-  if (normalized.includes('نشانه') || normalized.includes('cue')) {
-    matched = getVal(['specific_cue', 'cue', 'cue_category']);
-  } else if (normalized.includes('روتین') || normalized.includes('routine') || normalized.includes('پاسخ رفتاری')) {
-    if (normalized.includes('جدید') || normalized.includes('سازنده') || normalized.includes('جایگزین')) {
-      matched = getVal(['golden_rule_replacement_routine', 'action', 'new_routine']);
-    } else {
-      matched = getVal(['undesirable_routine', 'routine', 'target_behavior_box3']);
-    }
-  } else if (normalized.includes('پاداش') || normalized.includes('reward') || normalized.includes('اشتیاق') || normalized.includes('craving')) {
-    matched = getVal(['real_craving_and_reward', 'reward', 'craving']);
-  } else if (normalized.includes('هویت') || normalized.includes('identity')) {
-    matched = getVal(['target_identity', 'identity']);
-  } else if (normalized.includes('نتایج') || normalized.includes('outcomes')) {
-    matched = getVal(['current_outcome_focus', 'outcome']);
-  } else if (normalized.includes('لنگر') || normalized.includes('عادت فعلی') || normalized.includes('anchor')) {
-    matched = getVal(['habit_stacking_rule', 'anchor']);
-  } else if (normalized.includes('الحاق') || normalized.includes('عادت جدید') || normalized.includes('۲ دقیقه') || normalized.includes('2 دقیقه')) {
-    matched = getVal(['two_minute_version', 'action']);
-  } else if (normalized.includes('جعبه ۱') || normalized.includes('جعبه 1') || normalized.includes('عینی') || normalized.includes('بالادست') || normalized.includes('فضای شخصی')) {
-    matched = getVal(['upstream_redesign_strategy', 'objective_environment_box1']);
-  } else if (normalized.includes('جعبه ۲') || normalized.includes('جعبه 2') || normalized.includes('تفسیر')) {
-    matched = getVal(['internal_interpretations_box2']);
-  } else if (normalized.includes('جعبه ۳') || normalized.includes('جعبه 3') || normalized.includes('پایین‌دست')) {
-    matched = getVal(['target_behavior_box3', 'undesirable_routine']);
-  } else if (normalized.includes('سیستم ۱') || normalized.includes('سیستم 1')) {
-    matched = getVal(['impulsive_decision_context', 'system1_triggers_and_heuristics']);
-  } else if (normalized.includes('سیستم ۲') || normalized.includes('سیستم 2') || normalized.includes('وقفه')) {
-    matched = getVal(['system2_interception_protocol']);
-  } else if (normalized.includes('منافع بالا') || normalized.includes('گفتگو') || normalized.includes('high stakes')) {
-    matched = getVal(['high_stakes_situation']);
-  } else if (normalized.includes('انگیزه') || normalized.includes('هدف مشترک')) {
-    matched = getVal(['mutual_purpose_definition']);
-  } else if (normalized.includes('کنتراست') || normalized.includes('شفاف‌سازی')) {
-    matched = getVal(['contrasting_statement_ready']);
-  } else if (normalized.includes('همتا') || normalized.includes('پیرامون') || normalized.includes('مربی')) {
-    const val = userState['applied_situational_levers'];
-    if (Array.isArray(val) && val.length > 0) return val.join('، ');
-    if (typeof val === 'string' && val.trim().length > 0) return val.trim();
-  } else if (normalized.includes('والد') || normalized.includes('کودک') || normalized.includes('نفسانی') || normalized.includes('ego')) {
-    matched = getVal(['dominant_ego_state']);
-  } else if (normalized.includes('وضعیت') || normalized.includes('تله') || normalized.includes('ناخوب') || normalized.includes('position')) {
-    matched = getVal(['life_position_trap']);
-  } else if (normalized.includes('متقاطع') || normalized.includes('بالغ') || normalized.includes('transaction')) {
-    matched = getVal(['crossed_transaction_cure']);
-  } else if (normalized.includes('وقفه') || normalized.includes('۱۰ ثانیه') || normalized.includes('10 ثانیه') || normalized.includes('driver')) {
-    matched = getVal(['adult_mastery_protocol_48h']);
-  } else if (normalized.includes('پایداری') || normalized.includes('حس مثبت') || normalized.includes('متقابل') || normalized.includes('lasting') || normalized.includes('positive') || normalized.includes('reciprocal')) {
-    matched = getVal(['target_friend_and_pillar']);
-  } else if (normalized.includes('هسته') || normalized.includes('حلقه') || normalized.includes('رانش') || normalized.includes('۵۰ ساعته') || normalized.includes('circle')) {
-    matched = getVal(['neglected_inner_circle_friend']);
-  } else if (normalized.includes('دوسوگرا') || normalized.includes('نشتی') || normalized.includes('عصبی') || normalized.includes('پوست')) {
-    matched = getVal(['ambivalent_relationship_leak']);
-  } else if (normalized.includes('آیین') || normalized.includes('۴۸ ساعت') || normalized.includes('آزمون')) {
-    matched = getVal(['friendship_micro_ritual_48h']);
-  }
-
-  if (!matched) return null;
-
-  const clean = matched.replace(/^["'«]+|["'»]+$/g, '').trim();
-  return clean.length > 36 ? `${clean.slice(0, 33)}...` : clean;
-};
 
 const primaryButton =
   'inline-flex items-center justify-center gap-2 rounded-full bg-[#20140c] px-6 py-3 text-sm font-bold text-[#f2ca50] shadow-md transition-[transform,background-color] duration-150 ease-out hover:bg-[#342014] active:scale-[0.97] disabled:opacity-40 disabled:active:scale-100';
 const secondaryButton =
-  'inline-flex items-center justify-center gap-2 rounded-full px-4 py-3 text-sm font-bold text-[#694e24] transition-colors duration-150 hover:bg-[#e9dcc2] hover:text-[#22180f]';
+  'inline-flex items-center justify-center gap-2 rounded-full px-4 py-3 text-sm font-bold text-[#694e24] transition-colors duration-150 hover:bg-[#e9dcc2] hover:text-[#22180f] disabled:opacity-40';
 
 export const ModuleReader: React.FC<ModuleReaderProps> = ({
   book,
   moduleIndex,
   userState,
-  authoredModules,
-  onCompleteModuleTurn,
+  onUpdateBookState,
   onGoToNextModule,
   onShowBlueprint,
   onCloseBook,
@@ -178,47 +95,33 @@ export const ModuleReader: React.FC<ModuleReaderProps> = ({
   onToggleAudioMute,
 }) => {
   const currentModule: ModuleData = book.modules[moduleIndex];
+  const lesson = currentModule.staticCoreLesson;
+  const prompt = currentModule.interactivePrompt;
   const totalModules = book.modules.length;
   const isLastModule = moduleIndex === totalModules - 1;
 
-  const generatedContent = authoredModules?.[moduleIndex];
-  const effectiveLesson = generatedContent
-    ? {
-        headline: generatedContent.headline,
-        concept: generatedContent.concept,
-        keyTakeaway: generatedContent.keyTakeaway,
-        diagramSteps: generatedContent.diagramSteps?.map((s) => ({
-          label: s.label,
-          description: s.desc,
-        })) || currentModule.staticCoreLesson.diagramSteps,
-      }
-    : currentModule.staticCoreLesson;
-
-  const effectivePrompt = generatedContent
-    ? {
-        question: generatedContent.question,
-        placeholder: generatedContent.placeholder || currentModule.interactivePrompt.placeholder,
-        stateTargetKey: currentModule.interactivePrompt.stateTargetKey,
-        contextHint: currentModule.interactivePrompt.contextHint,
-      }
-    : currentModule.interactivePrompt;
-
-  const targetKey = effectivePrompt.stateTargetKey;
-  const initialAnswer = (userState && userState[targetKey]) ? String(userState[targetKey]) : '';
+  const chapters: Record<number, ChapterRecord> = userState?.chapters || {};
+  const record: ChapterRecord | undefined = chapters[moduleIndex];
+  const openingTurn: ChatTurn = { role: 'coach', text: prompt.question };
+  const conversation: ChatTurn[] = record?.conversation?.length ? record.conversation : [openingTurn];
+  const isComplete = Boolean(record?.complete);
+  const hasReplied = conversation.some((t) => t.role === 'reader');
+  const bridgeIn = chapters[moduleIndex - 1]?.bridgeToNext;
 
   const [phase, setPhase] = useState<Phase>('read');
-  const [userInput, setUserInput] = useState<string>(initialAnswer);
+  const [userInput, setUserInput] = useState<string>('');
   const [isListening, setIsListening] = useState<boolean>(false);
   const [stopListeningFn, setStopListeningFn] = useState<(() => void) | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(false);
-  const [coachingResult, setCoachingResult] = useState<DynamicCoachingResult | null>(null);
+  const [coachUnavailable, setCoachUnavailable] = useState<boolean>(false);
   const [speechError, setSpeechError] = useState<string | null>(null);
-  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [freshFrom, setFreshFrom] = useState<number>(Infinity); // coach turns at or after this index type themselves out
 
   const reflectionSparks = getPreCraftedSparks(book.id, moduleIndex);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
-  const lessonSpeech = `${currentModule.title}. ${effectiveLesson.headline} ${effectiveLesson.concept}`;
+  const threadEndRef = useRef<HTMLDivElement>(null);
+  const lessonSpeech = `${currentModule.title}. ${lesson.headline} ${lesson.concept}`;
 
   const goToPhase = (next: Phase) => {
     setPhase(next);
@@ -226,18 +129,12 @@ export const ModuleReader: React.FC<ModuleReaderProps> = ({
   };
 
   useEffect(() => {
-    const existingAnswer = (userState && userState[effectivePrompt.stateTargetKey])
-      ? String(userState[effectivePrompt.stateTargetKey])
-      : '';
-    setUserInput(existingAnswer);
-    setCoachingResult(null);
-    setSubmitError(null);
+    setUserInput('');
+    setCoachUnavailable(false);
+    setFreshFrom(Infinity);
     goToPhase('read');
     speechService.stop();
-
-    if (!isAudioMuted) {
-      speechService.speak(lessonSpeech);
-    }
+    if (!isAudioMuted) speechService.speak(lessonSpeech);
 
     return () => {
       speechService.stop();
@@ -245,14 +142,30 @@ export const ModuleReader: React.FC<ModuleReaderProps> = ({
     };
   }, [moduleIndex, book.id]);
 
-  const handleToggleAudio = () => {
-    if (isAudioMuted) {
-      speechService.speak(
-        phase === 'feedback' && coachingResult ? coachingResult.coaching_response : lessonSpeech
-      );
-    } else {
-      speechService.stop();
+  // Keep the newest message in view while the conversation grows.
+  useEffect(() => {
+    if (phase === 'coach' && hasReplied) {
+      threadEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
     }
+  }, [conversation.length, isLoading, isComplete, coachUnavailable, phase]);
+
+  const saveChapter = (patch: Partial<ChapterRecord>, extra: Record<string, any> = {}) => {
+    onUpdateBookState((state) => {
+      const all: Record<number, ChapterRecord> = state.chapters || {};
+      return {
+        ...state,
+        ...extra,
+        chapters: { ...all, [moduleIndex]: { ...(all[moduleIndex] || { conversation: [] }), ...patch } }
+      };
+    });
+  };
+
+  const latestCoachText = () =>
+    [...conversation].reverse().find((t) => t.role === 'coach')?.text || prompt.question;
+
+  const handleToggleAudio = () => {
+    if (isAudioMuted) speechService.speak(phase === 'coach' ? latestCoachText() : lessonSpeech);
+    else speechService.stop();
     onToggleAudioMute();
   };
 
@@ -264,9 +177,7 @@ export const ModuleReader: React.FC<ModuleReaderProps> = ({
     } else {
       setSpeechError(null);
       const stop = speechService.startListening(
-        (transcript) => {
-          setUserInput((prev) => (prev ? `${prev} ${transcript}` : transcript));
-        },
+        (transcript) => setUserInput((prev) => (prev ? `${prev} ${transcript}` : transcript)),
         (listeningState) => setIsListening(listeningState),
         (err) => {
           setSpeechError(err);
@@ -278,49 +189,89 @@ export const ModuleReader: React.FC<ModuleReaderProps> = ({
   };
 
   const handleSparkClick = (sparkText: string) => {
-    setUserInput((prev) => {
-      if (!prev) return `در موقعیت من: ${sparkText}، `;
-      return `${prev} (تمرکز بر: ${sparkText})`;
-    });
+    setUserInput((prev) => (prev ? `${prev} ${sparkText}` : sparkText));
     textareaRef.current?.focus();
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!userInput.trim() || isLoading) return;
+  // Ask the coach to answer the conversation as it stands (last turn is the reader's).
+  const runCoachTurn = async (conv: ChatTurn[]) => {
+    setIsLoading(true);
+    setCoachUnavailable(false);
+    const earlierSummaries = book.modules
+      .slice(0, moduleIndex)
+      .map((_, i) => chapters[i]?.summary)
+      .filter((s): s is string => Boolean(s));
+    const nextModule = book.modules[moduleIndex + 1];
 
+    try {
+      const reply = await askCoach({
+        book: { titleFa: book.titleFa, authorFa: book.authorFa, frameworkNameFa: book.frameworkNameFa },
+        chapter: {
+          number: moduleIndex + 1,
+          total: totalModules,
+          title: currentModule.title,
+          headline: lesson.headline,
+          concept: lesson.concept,
+          question: prompt.question,
+          contextHint: prompt.contextHint
+        },
+        nextChapter: nextModule
+          ? { title: nextModule.title, headline: nextModule.staticCoreLesson.headline }
+          : null,
+        earlierSummaries,
+        conversation: conv
+      });
+
+      const nextConv: ChatTurn[] = [...conv, { role: 'coach', text: reply.reply }];
+      if (reply.question) nextConv.push({ role: 'coach', text: reply.question });
+      setFreshFrom(conv.length);
+
+      if (reply.chapter_complete) {
+        saveChapter(
+          { conversation: nextConv, complete: true, summary: reply.chapter_summary, bridgeToNext: reply.next_chapter_bridge },
+          {
+            [prompt.stateTargetKey]: reply.answer,
+            status: isLastModule ? 'completed_blueprint' : 'in_progress'
+          }
+        );
+      } else {
+        saveChapter({ conversation: nextConv });
+      }
+
+      if (!isAudioMuted) speechService.speak([reply.reply, reply.question].filter(Boolean).join(' '));
+    } catch (err) {
+      console.error('Coach turn failed:', err);
+      setCoachUnavailable(true);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleSend = (e?: React.FormEvent) => {
+    e?.preventDefault();
+    const text = userInput.trim();
+    if (!text || isLoading) return;
     if (isListening && stopListeningFn) {
       stopListeningFn();
       setIsListening(false);
     }
+    const conv: ChatTurn[] = [...conversation, { role: 'reader', text }];
+    saveChapter({ conversation: conv });
+    setUserInput('');
+    runCoachTurn(conv);
+  };
 
-    setIsLoading(true);
-    setSpeechError(null);
-    setSubmitError(null);
-
-    try {
-      const nextModule = book.modules[moduleIndex + 1] || null;
-      const result = await generateCoachingResponse(
-        book,
-        currentModule,
-        userInput.trim(),
-        userState,
-        nextModule
-      );
-
-      setCoachingResult(result);
-      onCompleteModuleTurn(result);
-      goToPhase('feedback');
-
-      if (!isAudioMuted && result.coaching_response) {
-        speechService.speak(result.coaching_response);
+  // No coach reachable: keep the reader's own words and let them move on, without faking feedback.
+  const handleContinueWithoutCoach = () => {
+    const answers = conversation.filter((t) => t.role === 'reader').map((t) => t.text);
+    saveChapter(
+      { conversation, complete: true, offline: true },
+      {
+        [prompt.stateTargetKey]: answers.join(' — '),
+        status: isLastModule ? 'completed_blueprint' : 'in_progress'
       }
-    } catch (err) {
-      console.error('Coaching turn failed:', err);
-      setSubmitError('پاسخ ثبت نشد. اتصال اینترنت را بررسی کنید و دوباره بفرستید.');
-    } finally {
-      setIsLoading(false);
-    }
+    );
+    setCoachUnavailable(false);
   };
 
   const handleNext = () => {
@@ -329,14 +280,20 @@ export const ModuleReader: React.FC<ModuleReaderProps> = ({
     else onGoToNextModule();
   };
 
-  const canOpenPhase = (id: Phase) =>
-    !isLoading && (id !== 'feedback' || Boolean(coachingResult));
+  const activeStep = phase === 'read' ? 0 : isComplete ? 2 : 1;
 
   // ---------------------------------------------------------------------------
   // Step 1: read the one idea of this chapter
   // ---------------------------------------------------------------------------
   const renderRead = () => (
     <>
+      {bridgeIn && (
+        <div className="mb-8 rounded-xl border border-[#e2d5bd] bg-[#fbf8f0] p-4">
+          <p className="mb-1 text-xs font-bold text-[#785b30]">مربی شما</p>
+          <p className="text-[15px] leading-8 text-[#162744]">{bridgeIn}</p>
+        </div>
+      )}
+
       <p className="mb-2 text-xs font-bold text-[#785b30]">
         فصل {fa(moduleIndex + 1)} · حدود {fa(currentModule.estimatedMinutes)} دقیقه
       </p>
@@ -345,37 +302,29 @@ export const ModuleReader: React.FC<ModuleReaderProps> = ({
       </h1>
 
       <p className="mb-8 border-s-4 border-[#c9a45c] ps-4 text-lg font-bold leading-9 text-[#2a1d0f] sm:text-xl sm:leading-10">
-        {effectiveLesson.headline}
+        {lesson.headline}
       </p>
 
-      {effectiveLesson.diagramSteps && effectiveLesson.diagramSteps.length > 0 && (
+      {lesson.diagramSteps && lesson.diagramSteps.length > 0 && (
         <section className="mb-8" aria-labelledby="model-heading">
           <h2 id="model-heading" className="mb-3 text-sm font-bold text-[#694e24]">
-            مدل این فصل در {fa(effectiveLesson.diagramSteps.length)} قدم
+            مدل این فصل در {fa(lesson.diagramSteps.length)} قدم
           </h2>
           <ol className="space-y-2">
-            {effectiveLesson.diagramSteps.map((step, idx) => {
-              const userAnnotation = getUserContextForStep(step.label, userState);
-              return (
-                <li
-                  key={idx}
-                  className="flex items-start gap-3 rounded-xl border border-[#e2d5bd] bg-[#fbf8f0] p-3 sm:p-4"
-                >
-                  <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#d4af37]/35 text-xs font-bold text-[#3c2f00]">
-                    {fa(idx + 1)}
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <p className="text-sm font-bold text-[#3a2c1d]">{step.label}</p>
-                    <p className="mt-0.5 text-sm leading-7 text-[#4f4639]">{step.description}</p>
-                    {userAnnotation && (
-                      <p className="mt-1.5 inline-block rounded-md bg-[#efe3c8] px-2 py-0.5 text-xs font-semibold text-[#1c2430]">
-                        در زندگی شما: «{userAnnotation}»
-                      </p>
-                    )}
-                  </div>
-                </li>
-              );
-            })}
+            {lesson.diagramSteps.map((step, idx) => (
+              <li
+                key={idx}
+                className="flex items-start gap-3 rounded-xl border border-[#e2d5bd] bg-[#fbf8f0] p-3 sm:p-4"
+              >
+                <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#d4af37]/35 text-xs font-bold text-[#3c2f00]">
+                  {fa(idx + 1)}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-bold text-[#3a2c1d]">{step.label}</p>
+                  <p className="mt-0.5 text-sm leading-7 text-[#4f4639]">{step.description}</p>
+                </div>
+              </li>
+            ))}
           </ol>
         </section>
       )}
@@ -386,142 +335,168 @@ export const ModuleReader: React.FC<ModuleReaderProps> = ({
           <span aria-hidden="true" className="text-lg leading-none transition-transform group-open:rotate-45">+</span>
         </summary>
         <div className="px-4 pb-4">
-          <p className="whitespace-pre-line text-[15px] leading-8 text-[#2c2a26]">
-            {effectiveLesson.concept}
-          </p>
-          {effectiveLesson.keyTakeaway && (
-            <p className="mt-4 text-sm font-bold leading-7 text-[#4f3c21]">
-              نکتهٔ کلیدی: {effectiveLesson.keyTakeaway}
-            </p>
+          <p className="whitespace-pre-line text-[15px] leading-8 text-[#2c2a26]">{lesson.concept}</p>
+          {lesson.keyTakeaway && (
+            <p className="mt-4 text-sm font-bold leading-7 text-[#4f3c21]">نکتهٔ کلیدی: {lesson.keyTakeaway}</p>
           )}
         </div>
       </details>
 
-      <button type="button" onClick={() => goToPhase('write')} className={`${primaryButton} w-full sm:w-auto`}>
-        <span>رفتن به تمرین</span>
+      <button type="button" onClick={() => goToPhase('coach')} className={`${primaryButton} w-full sm:w-auto`}>
+        <span>{isComplete ? 'دیدن گفتگو با مربی' : hasReplied ? 'ادامهٔ گفتگو با مربی' : 'شروع گفتگو با مربی'}</span>
         <ArrowLeft className="h-4 w-4" />
       </button>
     </>
   );
 
   // ---------------------------------------------------------------------------
-  // Step 2: answer one question about your own life
+  // Step 2: a short conversation with the coach, ending in a summary
   // ---------------------------------------------------------------------------
-  const renderWrite = () => (
-    <form onSubmit={handleSubmit}>
-      <p className="mb-2 text-xs font-bold text-[#785b30]">تمرین فصل {fa(moduleIndex + 1)}</p>
-      <label htmlFor="chapter-answer" className="mb-3 block text-lg font-bold leading-9 text-[#1c2430] sm:text-xl sm:leading-10">
-        {effectivePrompt.question}
-      </label>
-      {effectivePrompt.contextHint && (
-        <p className="mb-6 text-sm leading-7 text-[#5c4f3c]">{effectivePrompt.contextHint}</p>
-      )}
+  const renderCoach = () => (
+    <>
+      <p className="mb-6 text-xs font-bold text-[#785b30]">
+        تمرین فصل {fa(moduleIndex + 1)} · {currentModule.title}
+      </p>
 
-      <textarea
-        id="chapter-answer"
-        ref={textareaRef}
-        rows={5}
-        value={userInput}
-        disabled={isLoading}
-        onChange={(e) => setUserInput(e.target.value)}
-        placeholder={effectivePrompt.placeholder}
-        className="w-full resize-y rounded-xl border border-[#d5c3aa] bg-[#fbf8f0] p-4 text-base leading-8 text-[#1c2430] outline-none placeholder:text-[#9d7d49]/70 focus:border-[#c9a45c] focus:ring-2 focus:ring-[#c9a45c]/50 disabled:opacity-70"
-      />
-
-      {!isLoading && (
-        <div className="mt-4">
-          <p className="mb-2 text-xs font-bold text-[#785b30]">نمی‌دانید از کجا شروع کنید؟ یکی را انتخاب کنید:</p>
-          <div className="flex flex-wrap gap-2">
-            {reflectionSparks.map((spark) => (
-              <button
-                key={spark}
-                type="button"
-                onClick={() => handleSparkClick(spark)}
-                className="rounded-full border border-[#d5c3aa] bg-[#eee4d0]/80 px-3 py-1.5 text-xs text-[#694e24] transition-colors duration-150 hover:bg-[#e4d7bf] hover:text-[#22180f]"
+      <ol className="space-y-3" aria-live="polite">
+        {conversation.map((turn, idx) => {
+          const isCoach = turn.role === 'coach';
+          const startsGroup = idx === 0 || conversation[idx - 1].role !== turn.role;
+          return (
+            <li key={idx} className={`flex flex-col ${isCoach ? 'items-start' : 'items-end'}`}>
+              {startsGroup && (
+                <span className="mb-1 px-1 text-xs font-bold text-[#785b30]">{isCoach ? 'مربی' : 'شما'}</span>
+              )}
+              <div
+                className={
+                  isCoach
+                    ? 'max-w-[90%] rounded-2xl rounded-ss-md border border-[#e2d5bd] bg-[#fbf8f0] px-4 py-3 text-[15px] leading-8 text-[#162744]'
+                    : 'max-w-[85%] whitespace-pre-line rounded-2xl rounded-se-md bg-[#2a1d12] px-4 py-3 text-[15px] leading-8 text-[#f4eee0]'
+                }
               >
-                {spark}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
+                {isCoach && idx >= freshFrom ? (
+                  <LivingInkText text={turn.text} speedMs={10} inkColor="#162744" />
+                ) : (
+                  turn.text
+                )}
+                {idx === 0 && prompt.contextHint && (
+                  <p className="mt-2 border-t border-[#e2d5bd] pt-2 text-sm leading-7 text-[#5c4f3c]">
+                    {prompt.contextHint}
+                  </p>
+                )}
+              </div>
+            </li>
+          );
+        })}
 
-      {(speechError || submitError) && (
-        <p role="alert" className="mt-3 text-sm text-rose-800">{submitError || speechError}</p>
-      )}
-
-      <div className="mt-8 flex flex-wrap items-center gap-3">
-        <button type="submit" disabled={!userInput.trim() || isLoading} className={primaryButton}>
-          {isLoading ? (
-            <>
-              <span className="material-symbols-outlined animate-spin text-[16px]">progress_activity</span>
-              <span>در حال نوشتن بازخورد…</span>
-            </>
-          ) : (
-            <span>ثبت پاسخ</span>
-          )}
-        </button>
-        <button
-          type="button"
-          onClick={toggleListening}
-          disabled={isLoading}
-          className={twMerge(
-            secondaryButton,
-            'border border-[#d5c3aa]',
-            isListening && 'animate-pulse border-rose-600 bg-rose-900 text-rose-100 hover:bg-rose-800 hover:text-rose-50'
-          )}
-        >
-          {isListening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
-          <span>{isListening ? 'توقف ضبط' : 'گفتن با صدا'}</span>
-        </button>
-        <button type="button" onClick={() => goToPhase('read')} className={`${secondaryButton} ms-auto`}>
-          بازگشت به درس
-        </button>
-      </div>
-    </form>
-  );
-
-  // ---------------------------------------------------------------------------
-  // Step 3: the coach answers, then move on
-  // ---------------------------------------------------------------------------
-  const renderFeedback = () =>
-    coachingResult && (
-      <>
-        <p className="mb-2 text-xs font-bold text-[#785b30]">پاسخ شما</p>
-        <blockquote className="mb-8 rounded-xl bg-[#efe6d2] p-4 text-sm leading-7 text-[#4f4639]">
-          {userInput}
-        </blockquote>
-
-        <h1 className="mb-3 text-lg font-bold text-[#22180f]">بازخورد مربی</h1>
-        <div className="mb-8 text-base leading-8 text-[#162744]">
-          <LivingInkText text={coachingResult.coaching_response} speedMs={12} inkColor="#162744" />
-        </div>
-
-        {coachingResult.next_question && (
-          <div className="mb-10 rounded-xl border border-dashed border-[#c9a45c] p-4">
-            <p className="mb-1 text-xs font-bold text-[#785b30]">برای فکر کردن تا فصل بعد</p>
-            <p className="text-sm leading-7 text-[#2a1d0f]">{coachingResult.next_question}</p>
-          </div>
+        {isLoading && (
+          <li className="flex flex-col items-start">
+            <div className="rounded-2xl rounded-ss-md border border-[#e2d5bd] bg-[#fbf8f0] px-4 py-3 text-sm text-[#785b30]">
+              <span className="animate-pulse">مربی دارد پاسخ شما را می‌خواند…</span>
+            </div>
+          </li>
         )}
+      </ol>
 
-        <div className="flex flex-wrap items-center gap-3">
+      {coachUnavailable && (
+        <div role="alert" className="mt-6 rounded-xl border border-rose-300 bg-rose-50 p-4">
+          <p className="mb-3 text-sm leading-7 text-rose-900">
+            الان به مربی دسترسی نداریم. پاسخ شما ذخیره شده است. دوباره امتحان کنید یا بدون بازخورد مربی ادامه دهید.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={() => runCoachTurn(conversation)} className={primaryButton}>
+              <RotateCw className="h-4 w-4" />
+              <span>دوباره امتحان کنید</span>
+            </button>
+            <button type="button" onClick={handleContinueWithoutCoach} className={secondaryButton}>
+              ادامه بدون مربی
+            </button>
+          </div>
+        </div>
+      )}
+
+      {isComplete ? (
+        <div className="mt-8">
+          <div className="mb-8 rounded-xl border-2 border-[#c9a45c] bg-[#fbf8f0] p-4">
+            <p className="mb-1 text-xs font-bold text-[#5c4013]">آنچه در این فصل به آن رسیدیم</p>
+            <p className="text-[15px] font-semibold leading-8 text-[#1f1911]">
+              {record?.offline || !record?.summary
+                ? 'پاسخ شما ذخیره شد. این فصل بدون بازخورد مربی بسته شد.'
+                : record.summary}
+            </p>
+          </div>
           <button type="button" onClick={handleNext} className={primaryButton}>
             <span>{isLastModule ? 'دیدن برنامهٔ نهایی' : `رفتن به فصل ${fa(moduleIndex + 2)}`}</span>
             {isLastModule ? <Check className="h-4 w-4" /> : <ArrowLeft className="h-4 w-4" />}
           </button>
-          <button
-            type="button"
-            onClick={() => {
-              setCoachingResult(null);
-              goToPhase('write');
-            }}
-            className={secondaryButton}
-          >
-            ویرایش پاسخ
-          </button>
         </div>
-      </>
-    );
+      ) : (
+        !coachUnavailable && (
+          <form onSubmit={handleSend} className="mt-6">
+            <label htmlFor="coach-reply" className="sr-only">پاسخ شما به مربی</label>
+            <textarea
+              id="coach-reply"
+              ref={textareaRef}
+              rows={3}
+              value={userInput}
+              disabled={isLoading}
+              onChange={(e) => setUserInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) handleSend();
+              }}
+              placeholder={hasReplied ? 'پاسخ خود را بنویسید…' : prompt.placeholder}
+              className="w-full resize-y rounded-xl border border-[#d5c3aa] bg-[#fbf8f0] p-4 text-base leading-8 text-[#1c2430] outline-none placeholder:text-[#9d7d49]/70 focus:border-[#c9a45c] focus:ring-2 focus:ring-[#c9a45c]/50 disabled:opacity-70"
+            />
+
+            {!hasReplied && !isLoading && (
+              <div className="mt-3">
+                <p className="mb-2 text-xs font-bold text-[#785b30]">نمی‌دانید از کجا شروع کنید؟ یکی را انتخاب کنید:</p>
+                <div className="flex flex-wrap gap-2">
+                  {reflectionSparks.map((spark) => (
+                    <button
+                      key={spark}
+                      type="button"
+                      onClick={() => handleSparkClick(spark)}
+                      className="rounded-full border border-[#d5c3aa] bg-[#eee4d0]/80 px-3 py-1.5 text-xs text-[#694e24] transition-colors duration-150 hover:bg-[#e4d7bf] hover:text-[#22180f]"
+                    >
+                      {spark}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {speechError && (
+              <p role="alert" className="mt-3 text-sm text-rose-800">{speechError}</p>
+            )}
+
+            <div className="mt-4 flex flex-wrap items-center gap-3">
+              <button type="submit" disabled={!userInput.trim() || isLoading} className={primaryButton}>
+                فرستادن
+              </button>
+              <button
+                type="button"
+                onClick={toggleListening}
+                disabled={isLoading}
+                className={twMerge(
+                  secondaryButton,
+                  'border border-[#d5c3aa]',
+                  isListening && 'animate-pulse border-rose-600 bg-rose-900 text-rose-100 hover:bg-rose-800 hover:text-rose-50'
+                )}
+              >
+                {isListening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+                <span>{isListening ? 'توقف ضبط' : 'گفتن با صدا'}</span>
+              </button>
+              <button type="button" onClick={() => goToPhase('read')} className={`${secondaryButton} ms-auto`}>
+                بازگشت به درس
+              </button>
+            </div>
+          </form>
+        )
+      )}
+      <div ref={threadEndRef} />
+    </>
+  );
 
   return (
     <div className="flex h-[100dvh] w-full flex-col bg-[#0e1013] font-vazir">
@@ -569,19 +544,20 @@ export const ModuleReader: React.FC<ModuleReaderProps> = ({
       <div ref={scrollRef} className="flex-1 overflow-y-auto">
         <div className="mx-auto max-w-2xl px-4 py-6 sm:py-10">
           <article className="rounded-2xl border border-[#523e2b]/40 bg-[#f4eee0] px-5 py-7 text-[#22180f] shadow-[0_20px_50px_rgba(0,0,0,0.6)] sm:px-10 sm:py-10">
-            {/* Chapter steps: read, write, feedback */}
+            {/* Chapter steps: read, talk with the coach, summary */}
             <ol className="mb-8 flex items-center gap-2 text-xs">
-              {PHASES.map((p, idx) => {
-                const isCurrent = p.id === phase;
-                const isPast = PHASES.findIndex((x) => x.id === phase) > idx;
+              {STEPS.map((label, idx) => {
+                const isCurrent = idx === activeStep;
+                const isPast = idx < activeStep;
+                const target: Phase | null = idx === 0 ? 'read' : idx === 1 ? 'coach' : null;
                 return (
-                  <li key={p.id} className="flex flex-1 items-center gap-2 last:flex-none">
+                  <li key={label} className="flex flex-1 items-center gap-2 last:flex-none">
                     <button
                       type="button"
-                      onClick={() => goToPhase(p.id)}
-                      disabled={!canOpenPhase(p.id) || isCurrent}
+                      onClick={() => target && goToPhase(target)}
+                      disabled={!target || isCurrent || isLoading}
                       aria-current={isCurrent ? 'step' : undefined}
-                      className={`flex items-center gap-1.5 rounded-full py-1 font-bold transition-colors disabled:cursor-default ${
+                      className={`flex items-center gap-1.5 whitespace-nowrap rounded-full py-1 font-bold transition-colors disabled:cursor-default ${
                         isCurrent ? 'text-[#22180f]' : isPast ? 'text-[#785b30] hover:text-[#22180f]' : 'text-[#a8977c]'
                       }`}
                     >
@@ -592,17 +568,15 @@ export const ModuleReader: React.FC<ModuleReaderProps> = ({
                       >
                         {isPast ? <Check className="h-3.5 w-3.5" /> : fa(idx + 1)}
                       </span>
-                      <span>{p.label}</span>
+                      <span>{label}</span>
                     </button>
-                    {idx < PHASES.length - 1 && <span className="h-px flex-1 bg-[#d5c3aa]" />}
+                    {idx < STEPS.length - 1 && <span className="h-px min-w-2 flex-1 bg-[#d5c3aa]" />}
                   </li>
                 );
               })}
             </ol>
 
-            {phase === 'read' && renderRead()}
-            {phase === 'write' && renderWrite()}
-            {phase === 'feedback' && renderFeedback()}
+            {phase === 'read' ? renderRead() : renderCoach()}
           </article>
         </div>
       </div>
