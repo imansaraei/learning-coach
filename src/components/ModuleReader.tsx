@@ -30,9 +30,10 @@ interface ChapterRecord {
   bridgeToNext?: string;
 }
 
-type Phase = 'read' | 'coach';
+type Phase = 'read' | 'explain' | 'coach';
 
-const STEPS = ['خواندن', 'گفتگو', 'جمع‌بندی'];
+const STEPS = ['مدل', 'توضیح', 'گفتگو', 'جمع‌بندی'];
+const STEP_PHASES: (Phase | null)[] = ['read', 'explain', 'coach', null];
 
 const fa = (n: number) => n.toLocaleString('fa-IR');
 
@@ -282,7 +283,7 @@ export const ModuleReader: React.FC<ModuleReaderProps> = ({
     else onGoToNextModule();
   };
 
-  const activeStep = phase === 'read' ? 0 : isComplete ? 2 : 1;
+  const activeStep = phase === 'read' ? 0 : phase === 'explain' ? 1 : isComplete ? 3 : 2;
 
   // ---------------------------------------------------------------------------
   // Step 1: read the one idea of this chapter
@@ -331,28 +332,46 @@ export const ModuleReader: React.FC<ModuleReaderProps> = ({
         </section>
       )}
 
-      <details className="group mb-10 rounded-xl border border-[#e2d5bd] bg-[#fbf8f0]/60">
-        <summary className="flex cursor-pointer list-none items-center justify-between gap-3 rounded-xl px-4 py-3 text-sm font-bold text-[#785b30] hover:text-[#22180f] [&::-webkit-details-marker]:hidden">
-          <span>توضیح کامل این فصل</span>
-          <span aria-hidden="true" className="text-lg leading-none transition-transform group-open:rotate-45">+</span>
-        </summary>
-        <div className="px-4 pb-4">
-          <p className="whitespace-pre-line text-[15px] leading-8 text-[#2c2a26]">{lesson.concept}</p>
-          {lesson.keyTakeaway && (
-            <p className="mt-4 text-sm font-bold leading-7 text-[#4f3c21]">نکتهٔ کلیدی: {lesson.keyTakeaway}</p>
-          )}
-        </div>
-      </details>
-
-      <button type="button" onClick={() => goToPhase('coach')} className={`${primaryButton} w-full sm:w-auto`}>
-        <span>{isComplete ? 'دیدن گفتگو با مربی' : hasReplied ? 'ادامهٔ گفتگو با مربی' : 'شروع گفتگو با مربی'}</span>
+      <button type="button" onClick={() => goToPhase('explain')} className={`${primaryButton} w-full sm:w-auto`}>
+        <span>ادامه: توضیح کامل این فصل</span>
         <ArrowLeft className="h-4 w-4" />
       </button>
     </>
   );
 
   // ---------------------------------------------------------------------------
-  // Step 2: a short conversation with the coach, ending in a summary
+  // Step 2: the full explanation of the chapter's idea
+  // ---------------------------------------------------------------------------
+  const renderExplain = () => (
+    <>
+      <p className="mb-2 text-xs font-bold text-[#785b30]">فصل {fa(moduleIndex + 1)} · {currentModule.title}</p>
+      <h1 className="mb-6 font-garamond text-2xl font-extrabold leading-snug text-[#22180f] sm:text-3xl">
+        توضیح کامل این فصل
+      </h1>
+
+      <p className="mb-8 whitespace-pre-line text-base leading-9 text-[#2c2a26]">{lesson.concept}</p>
+
+      {lesson.keyTakeaway && (
+        <div className="mb-10 rounded-xl border-2 border-[#c9a45c] bg-[#fbf8f0] p-4">
+          <p className="mb-1 text-xs font-bold text-[#5c4013]">نکتهٔ کلیدی</p>
+          <p className="text-[15px] font-semibold leading-8 text-[#1f1911]">{lesson.keyTakeaway}</p>
+        </div>
+      )}
+
+      <div className="flex flex-wrap items-center gap-3">
+        <button type="button" onClick={() => goToPhase('coach')} className={primaryButton}>
+          <span>{isComplete ? 'دیدن گفتگو با مربی' : hasReplied ? 'ادامهٔ گفتگو با مربی' : 'شروع گفتگو با مربی'}</span>
+          <ArrowLeft className="h-4 w-4" />
+        </button>
+        <button type="button" onClick={() => goToPhase('read')} className={secondaryButton}>
+          بازگشت به مدل
+        </button>
+      </div>
+    </>
+  );
+
+  // ---------------------------------------------------------------------------
+  // Step 3: a short conversation with the coach, ending in a summary
   // ---------------------------------------------------------------------------
   const renderCoach = () => (
     <>
@@ -489,8 +508,8 @@ export const ModuleReader: React.FC<ModuleReaderProps> = ({
                 {isListening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
                 <span>{isListening ? 'توقف ضبط' : 'گفتن با صدا'}</span>
               </button>
-              <button type="button" onClick={() => goToPhase('read')} className={`${secondaryButton} ms-auto`}>
-                بازگشت به درس
+              <button type="button" onClick={() => goToPhase('explain')} className={`${secondaryButton} ms-auto`}>
+                بازگشت به توضیح
               </button>
             </div>
           </form>
@@ -556,12 +575,12 @@ export const ModuleReader: React.FC<ModuleReaderProps> = ({
       <div ref={scrollRef} className="flex-1 overflow-y-auto">
         <div className="mx-auto max-w-2xl px-4 py-6 sm:py-10">
           <article className="rounded-2xl border border-[#523e2b]/40 bg-[#f4eee0] px-5 py-7 text-[#22180f] shadow-[0_20px_50px_rgba(0,0,0,0.6)] sm:px-10 sm:py-10">
-            {/* Chapter steps: read, talk with the coach, summary */}
+            {/* Chapter steps: model, explanation, talk with the coach, summary */}
             <ol className="mb-8 flex items-center gap-2 text-xs">
               {STEPS.map((label, idx) => {
                 const isCurrent = idx === activeStep;
                 const isPast = idx < activeStep;
-                const target: Phase | null = idx === 0 ? 'read' : idx === 1 ? 'coach' : null;
+                const target = STEP_PHASES[idx];
                 return (
                   <li key={label} className="flex flex-1 items-center gap-2 last:flex-none">
                     <button
@@ -569,6 +588,7 @@ export const ModuleReader: React.FC<ModuleReaderProps> = ({
                       onClick={() => target && goToPhase(target)}
                       disabled={!target || isCurrent || isLoading}
                       aria-current={isCurrent ? 'step' : undefined}
+                      aria-label={label}
                       className={`flex items-center gap-1.5 whitespace-nowrap rounded-full py-1 font-bold transition-colors disabled:cursor-default ${
                         isCurrent ? 'text-[#22180f]' : isPast ? 'text-[#785b30] hover:text-[#22180f]' : 'text-[#a8977c]'
                       }`}
@@ -580,7 +600,7 @@ export const ModuleReader: React.FC<ModuleReaderProps> = ({
                       >
                         {isPast ? <Check className="h-3.5 w-3.5" /> : fa(idx + 1)}
                       </span>
-                      <span>{label}</span>
+                      <span className={isCurrent ? '' : 'hidden sm:inline'}>{label}</span>
                     </button>
                     {idx < STEPS.length - 1 && <span className="h-px min-w-2 flex-1 bg-[#d5c3aa]" />}
                   </li>
@@ -588,7 +608,7 @@ export const ModuleReader: React.FC<ModuleReaderProps> = ({
               })}
             </ol>
 
-            {phase === 'read' ? renderRead() : renderCoach()}
+            {phase === 'read' ? renderRead() : phase === 'explain' ? renderExplain() : renderCoach()}
           </article>
         </div>
       </div>
