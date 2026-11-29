@@ -127,6 +127,17 @@ export function geminiUrl(apiKey: string): string {
   return `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(apiKey)}`;
 }
 
+/**
+ * The model sometimes ends `reply` with the same question it returns in `question`,
+ * so the reader sees it twice. Drop question sentences from the reply; keep the reply
+ * as-is if that would leave nothing.
+ */
+function stripQuestions(reply: string): string {
+  const sentences = reply.match(/[^.!?؟]+[.!?؟]*/g) || [reply];
+  const kept = sentences.filter((s) => !/[?؟]\s*$/.test(s)).join('').trim();
+  return kept || reply;
+}
+
 /** Turns Gemini's raw response into a CoachReply, enforcing the turn cap. */
 export function parseGeminiResponse(raw: any, req: CoachRequest): CoachReply {
   const text = raw?.candidates?.[0]?.content?.parts?.[0]?.text;
@@ -137,10 +148,11 @@ export function parseGeminiResponse(raw: any, req: CoachRequest): CoachReply {
   const forceComplete = readerTurnCount(req.conversation) >= MAX_READER_TURNS;
   const complete = Boolean(parsed.chapter_complete) || forceComplete || !parsed.question?.trim();
   const lastReader = [...req.conversation].reverse().find((t) => t.role === 'reader')?.text || '';
+  const question = complete ? undefined : parsed.question?.trim();
 
   return {
-    reply: parsed.reply.trim(),
-    question: complete ? undefined : parsed.question?.trim(),
+    reply: question ? stripQuestions(parsed.reply.trim()) : parsed.reply.trim(),
+    question,
     chapter_complete: complete,
     chapter_summary: complete ? parsed.chapter_summary?.trim() || undefined : undefined,
     answer: complete ? parsed.answer?.trim() || lastReader : undefined,
