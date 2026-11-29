@@ -1,20 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import confetti from 'canvas-confetti';
 import { BookCurriculum } from '../types/curriculum';
-import {
-  Download,
-  Share2,
-  CheckCircle,
-  Clock,
-  Check,
-  Bookmark,
-  RotateCcw,
-  Sparkles,
-  Award,
-  ArrowRight,
-  ArrowLeft
-} from 'lucide-react';
-import { playPageTurnSound } from '../services/soundService';
+import { X, Check, Copy, Printer, RotateCcw } from 'lucide-react';
 
 interface BlueprintArtifactCardProps {
   book: BookCurriculum;
@@ -23,6 +10,13 @@ interface BlueprintArtifactCardProps {
   onRestartBook: () => void;
 }
 
+const fa = (n: number) => n.toLocaleString('fa-IR');
+
+const primaryButton =
+  'inline-flex items-center justify-center gap-2 rounded-full bg-[#20140c] px-6 py-3 text-sm font-bold text-[#f2ca50] shadow-md transition-[transform,background-color] duration-150 ease-out hover:bg-[#342014] active:scale-[0.97]';
+const secondaryButton =
+  'inline-flex items-center justify-center gap-2 rounded-full border border-[#d5c3aa] px-4 py-3 text-sm font-bold text-[#694e24] transition-colors duration-150 hover:bg-[#e9dcc2] hover:text-[#22180f]';
+
 export const BlueprintArtifactCard: React.FC<BlueprintArtifactCardProps> = ({
   book,
   userState,
@@ -30,11 +24,6 @@ export const BlueprintArtifactCard: React.FC<BlueprintArtifactCardProps> = ({
   onRestartBook,
 }) => {
   const [copied, setCopied] = useState(false);
-  const [isDoublePage, setIsDoublePage] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return true;
-    return window.innerWidth >= 768 && window.innerWidth > window.innerHeight;
-  });
-  const [mobileLeaf, setMobileLeaf] = useState<0 | 1>(0);
 
   useEffect(() => {
     confetti({
@@ -43,18 +32,6 @@ export const BlueprintArtifactCard: React.FC<BlueprintArtifactCardProps> = ({
       origin: { y: 0.55 },
       colors: ['#F2CA50', '#D4AF37', '#B7D1F2', '#DEC1B1', '#FFFFFF']
     });
-
-    const handleResize = () => {
-      const wide = window.innerWidth >= 768;
-      const landscape = window.innerWidth > window.innerHeight;
-      setIsDoublePage(wide || (landscape && window.innerWidth >= 640));
-    };
-    window.addEventListener('resize', handleResize);
-    window.addEventListener('orientationchange', handleResize);
-    return () => {
-      window.removeEventListener('resize', handleResize);
-      window.removeEventListener('orientationchange', handleResize);
-    };
   }, []);
 
   const deriveBlueprintContent = () => {
@@ -188,255 +165,122 @@ export const BlueprintArtifactCard: React.FC<BlueprintArtifactCardProps> = ({
 
   const handleCopyText = () => {
     const text = `
-📜 سند زرین بلوپرینت تغییر رفتار و اقدام عملیاتی
-کتابخانه: ${book.titleFa} | مدل ذهنی: ${book.frameworkNameFa}
+برنامهٔ تغییر من: ${book.titleFa}
+مدل: ${book.frameworkNameFa}
 ----------------------------------------
-❌ الگوی گذشته (The Old Pattern):
-${blueprint.oldPattern}
-
-✅ سیستم بازطراحی‌شده نوین (The Living System):
-${blueprint.newSystem}
-
-⏱️ آزمایش عملیاتی ۴۸ ساعته (The 48-Hour Experiment):
+کار ۴۸ ساعت آینده:
 ${blueprint.experiment48h}
 
-📌 قواعد طلایی حکمت سیستم:
+قبل:
+${blueprint.oldPattern}
+
+بعد:
+${blueprint.newSystem}
+
+قاعده‌هایی که یادم می‌ماند:
 ${blueprint.keyRules.map((r, i) => `${i + 1}. ${r}`).join('\n')}
-----------------------------------------
-تولید شده در اسکریپتوریوم مربی یادگیری و بازطراحی رفتار
     `.trim();
 
-    navigator.clipboard.writeText(text);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2500);
+    navigator.clipboard.writeText(text).then(() => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2500);
+    });
   };
 
-  // =========================================================================
-  // RIGHT PAGE: Dual Tablets (Old Pattern vs New Redesigned System)
-  // =========================================================================
-  const renderRightPage = () => (
-    <div className="w-full h-full flex flex-col justify-between select-text p-6 sm:p-9 relative">
-      <div>
-        {/* Top Rubric */}
-        <div className="flex items-center justify-between border-b border-[#aa936d]/30 pb-2 mb-3">
-          <span className="font-garamond text-xs tracking-[0.2em] text-[#785b30] uppercase font-bold">
-            CHARTA AUREA · CODEX BLUEPRINT
-          </span>
-          <span className="font-garamond text-xs text-[#846b4b] italic">
-            طومار زرین تغییر رفتار
-          </span>
-        </div>
-
-        <div className="flex items-center gap-2 mb-2">
-          <Sparkles className="w-4 h-4 text-[#d4af37]" />
-          <h3 className="font-garamond text-xl sm:text-2xl font-extrabold text-[#22180f] tracking-tight">
-            {book.titleFa}
-          </h3>
-        </div>
-        <p className="font-garamond text-xs text-[#846b4b] mb-4">
-          مدل رفتاری: {book.frameworkNameFa} • اثر {book.authorFa}
-        </p>
-
-        {/* Dual Tablets */}
-        <div className="space-y-3">
-          {/* Old Pattern */}
-          <div className="bg-[#ede2cb]/90 border border-[#c4b192] rounded-xl p-3.5 shadow-2xs">
-            <div className="flex items-center gap-1.5 font-garamond text-xs font-bold text-rose-900 mb-1">
-              <span className="w-2 h-2 rounded-full bg-rose-700" />
-              <span>الگوی قدیمی (متکی بر اراده شکننده):</span>
-            </div>
-            <p className="text-xs text-[#443828] leading-relaxed font-vazir">
-              {blueprint.oldPattern}
-            </p>
-          </div>
-
-          {/* New System */}
-          <div className="bg-[#fcfaf3] border-2 border-[#b28b3c] rounded-xl p-3.5 shadow-md">
-            <div className="flex items-center gap-1.5 font-garamond text-xs font-bold text-[#5c4013] mb-1">
-              <span className="w-2 h-2 rounded-full bg-[#d4af37] animate-pulse" />
-              <span>سیستم بازطراحی‌شده نوین (معماری بالادست):</span>
-            </div>
-            <p className="text-xs text-[#1f1911] leading-relaxed font-vazir font-bold">
-              {blueprint.newSystem}
-            </p>
-          </div>
-        </div>
-      </div>
-
-      {/* Bottom Folio */}
-      <div className="flex items-center justify-between pt-2 border-t border-[#aa936d]/25 text-xs text-[#7d6542] font-garamond">
-        <span>لوح نخست بلوپرینت</span>
-        {!isDoublePage && (
-          <button
-            onClick={() => {
-              playPageTurnSound();
-              setMobileLeaf(1);
-            }}
-            className="flex items-center gap-1 text-xs font-bold text-[#694e24] hover:text-[#22180f] active:scale-[0.96] transition-[transform,color] duration-150 ease-out"
-          >
-            <span>ورق زدن به لوح اقدام</span>
-            <ArrowLeft className="w-3.5 h-3.5" />
-          </button>
-        )}
-      </div>
-    </div>
-  );
-
-  // =========================================================================
-  // LEFT PAGE: 48-Hour Experiment, Key Rules & Scriptorium Seal
-  // =========================================================================
-  const renderLeftPage = () => (
-    <div className="w-full h-full flex flex-col justify-between select-text p-6 sm:p-9 relative">
-      <div>
-        {/* 48-Hour Experiment */}
-        <div className="mb-4 bg-[#eee4d0]/90 border border-[#8c6a35] rounded-xl p-3.5 shadow-inner">
-          <div className="flex items-center gap-1.5 font-garamond text-xs font-bold text-[#3c2a12] mb-1">
-            <Clock className="w-4 h-4 text-[#8c6a35]" />
-            <span>پروتکل آزمایش عملیاتی ۴۸ ساعته (The 48-Hour Experiment):</span>
-          </div>
-          <p className="text-xs text-[#22180f] font-vazir font-semibold leading-relaxed">
-            {blueprint.experiment48h}
-          </p>
-        </div>
-
-        {/* Execution Axioms */}
-        <div className="space-y-2 mb-4">
-          <span className="font-garamond text-xs font-bold text-[#574236] uppercase tracking-wider block">
-            قواعد پایداری حکمت سیستم (Execution Axioms):
-          </span>
-          {blueprint.keyRules.map((rule, idx) => (
-            <div
-              key={idx}
-              className="flex items-start gap-2 text-xs text-[#2b241c] bg-[#fbf8f0] p-2 rounded-lg border border-[#d5c3aa] shadow-2xs"
-            >
-              <CheckCircle className="w-3.5 h-3.5 text-[#7a5b28] flex-shrink-0 mt-0.5" />
-              <span className="leading-snug font-vazir text-[11px]">{rule}</span>
-            </div>
-          ))}
-        </div>
-
-        {/* Royal Wax Seal & Sign-off */}
-        <div className="flex items-center justify-between pt-2 border-t border-[#7d6542]/25 text-[#7d6542] text-xs">
-          <div className="flex items-center gap-2">
-            <div className="w-6 h-6 rounded-full bg-[#8c2a1e] text-[#ffd2cc] flex items-center justify-center font-bold text-[10px] shadow-sm">
-              <Award className="w-3.5 h-3.5" />
-            </div>
-            <span className="font-garamond text-xs font-semibold">
-              مهر و موم در اسکریپتوریوم
-            </span>
-          </div>
-          <span className="font-garamond text-[10px] italic">
-            {new Date().toLocaleDateString('fa-IR')}
-          </span>
-        </div>
-      </div>
-
-      {/* Bottom Actions */}
-      <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#aa936d]/25">
-        <div className="flex items-center gap-1.5">
-          <button
-            onClick={onRestartBook}
-            className="p-1.5 rounded-full bg-[#eee4d0] hover:bg-[#e4d7bf] active:scale-[0.96] text-[#694e24] border border-[#d5c3aa] transition-[transform,background-color] duration-150 ease-out focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#8c6a35]"
-            title="تکرار جلسه"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-          </button>
-
-          <button
-            onClick={handleCopyText}
-            className="px-3 py-1 rounded-full bg-[#eee4d0] hover:bg-[#e4d7bf] active:scale-[0.96] text-[#694e24] border border-[#d5c3aa] font-garamond text-xs font-bold flex items-center gap-1 transition-[transform,background-color] duration-150 ease-out focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#8c6a35]"
-          >
-            {copied ? <Check className="w-3 h-3 text-[#2a1d0f]" /> : <Share2 className="w-3 h-3" />}
-            <span>{copied ? 'کپی شد' : 'کپی طومار'}</span>
-          </button>
-        </div>
-
-        <div className="flex items-center gap-2">
-          {!isDoublePage && (
-            <button
-              onClick={() => {
-                playPageTurnSound();
-                setMobileLeaf(0);
-              }}
-              className="text-xs font-garamond text-[#694e24] flex items-center gap-1 active:scale-[0.96] transition-[transform,color] duration-150 ease-out"
-            >
-              <ArrowRight className="w-3 h-3" />
-              <span>لوح نخست</span>
-            </button>
-          )}
-
-          <button
-            onClick={() => window.print()}
-            className="px-4 py-1.5 rounded-full bg-[#20140c] text-[#f2ca50] font-garamond font-bold text-xs flex items-center gap-1.5 shadow-md hover:bg-[#342014] active:scale-[0.96] transition-[transform,background-color] duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-          >
-            <Download className="w-3.5 h-3.5" />
-            <span>چاپ / PDF</span>
-          </button>
-        </div>
-      </div>
-    </div>
-  );
+  const handleRestart = () => {
+    if (window.confirm('همهٔ پاسخ‌های این کتاب پاک می‌شود و از فصل ۱ شروع می‌کنید. ادامه می‌دهید؟')) {
+      onRestartBook();
+    }
+  };
 
   return (
-    <div className="h-[100dvh] w-full overflow-hidden flex flex-col items-center justify-center relative bg-[#0e1013] select-none p-2 sm:p-5">
-      {/* Candlelight Ambience */}
-      <div className="pointer-events-none absolute -top-16 left-1/2 -translate-x-1/2 w-96 h-80 rounded-full bg-primary/10 blur-[100px]" />
-
-      {/* Discreet Silk Bookmark Ribbon to Return to Shelf */}
-      <div className="absolute top-0 right-6 z-40">
-        <button
-          onClick={onBackToBooks}
-          className="group relative flex flex-col items-center pt-0 transition-transform active:translate-y-1"
-          title="بستن کتاب و بازگشت به کتابخانه"
-        >
-          <div className="w-6 h-12 sm:h-14 bg-[#93000a] text-white rounded-b-sm shadow-[0_4px_12px_rgba(0,0,0,0.8)] flex flex-col justify-between items-center pb-1 border-x border-[#ffdad6]/20">
-            <Bookmark className="w-3.5 h-3.5 text-[#ffe088] mt-1" />
-            <div className="w-1.5 h-1.5 rounded-full bg-[#ffe088]" />
+    <div className="flex h-[100dvh] w-full flex-col bg-[#0e1013] font-vazir print:h-auto print:bg-white">
+      <header className="shrink-0 border-b border-white/5 bg-[#0e1013] print:hidden">
+        <div className="mx-auto flex h-14 max-w-2xl items-center gap-3 px-4">
+          <button
+            type="button"
+            onClick={onBackToBooks}
+            aria-label="بستن کتاب و بازگشت به قفسه"
+            title="بستن کتاب"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[#d5c3aa] transition-colors hover:bg-white/5 hover:text-[#f2ca50]"
+          >
+            <X className="h-5 w-5" />
+          </button>
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-sm font-bold text-[#f4eee0]">{book.titleFa}</p>
+            <p className="text-xs text-[#d5c3aa]/70">کتاب تمام شد · برنامهٔ نهایی</p>
           </div>
-          <span className="font-garamond text-[10px] text-[#dec1b1] group-hover:text-primary mt-1 font-bold">
-            بستن کتاب
-          </span>
-        </button>
-      </div>
+        </div>
+        <div className="mx-auto flex max-w-2xl gap-1 px-4 pb-3" aria-hidden="true">
+          {book.modules.map((m) => (
+            <span key={m.id} className="h-1 flex-1 rounded-full bg-[#f2ca50]/50" />
+          ))}
+        </div>
+      </header>
 
-      {/* The Physical Double / Single Page Spread */}
-      <div
-        className={`relative ${
-          isDoublePage
-            ? 'w-full max-w-5xl h-[88vh] max-h-[720px] flex shadow-[0_30px_70px_rgba(0,0,0,0.85),0_0_90px_rgba(25,16,10,0.5)] rounded-2xl overflow-hidden border border-[#523e2b]/60'
-            : 'w-full max-w-md h-[92vh] flex shadow-2xl rounded-xl overflow-hidden border border-[#523e2b]/60'
-        }`}
-      >
-        {isDoublePage ? (
-          <>
-            {/* RIGHT PAGE */}
-            <div className="w-1/2 h-full bg-[#f4eee0] relative overflow-hidden rounded-r-xl border-r border-[#d5c3aa]">
-              <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(#d5c3aa_1px,transparent_1px)] [background-size:14px_14px] opacity-40 mix-blend-multiply" />
-              <div className="pointer-events-none absolute left-0 top-0 bottom-0 w-8 bg-gradient-to-r from-[#20140c]/25 via-[#20140c]/10 to-transparent z-10" />
-              <div className="pointer-events-none absolute right-0 top-0 bottom-0 w-4 bg-gradient-to-l from-[#20140c]/15 to-transparent z-10" />
-              {renderRightPage()}
+      <div className="flex-1 overflow-y-auto print:overflow-visible">
+        <div className="mx-auto max-w-2xl px-4 py-6 sm:py-10">
+          <article className="rounded-2xl border border-[#523e2b]/40 bg-[#f4eee0] px-5 py-7 text-[#22180f] shadow-[0_20px_50px_rgba(0,0,0,0.6)] sm:px-10 sm:py-10 print:shadow-none">
+            {/* 1. The one thing to do next */}
+            <p className="mb-2 text-xs font-bold text-[#785b30]">برنامهٔ شما برای ۴۸ ساعت آینده</p>
+            <h1 className="mb-8 border-s-4 border-[#c9a45c] ps-4 text-lg font-bold leading-9 text-[#2a1d0f] sm:text-xl sm:leading-10">
+              {blueprint.experiment48h}
+            </h1>
+
+            {/* 2. Before and after */}
+            <section className="mb-8" aria-labelledby="change-heading">
+              <h2 id="change-heading" className="mb-3 text-sm font-bold text-[#694e24]">
+                چه چیزی تغییر می‌کند
+              </h2>
+              <div className="space-y-2">
+                <div className="rounded-xl border border-[#e2d5bd] bg-[#ede2cb]/70 p-4">
+                  <p className="mb-1 text-xs font-bold text-rose-900">قبل</p>
+                  <p className="text-sm leading-7 text-[#4f4639]">{blueprint.oldPattern}</p>
+                </div>
+                <div className="rounded-xl border-2 border-[#c9a45c] bg-[#fbf8f0] p-4">
+                  <p className="mb-1 text-xs font-bold text-[#5c4013]">بعد</p>
+                  <p className="text-sm font-semibold leading-7 text-[#1f1911]">{blueprint.newSystem}</p>
+                </div>
+              </div>
+            </section>
+
+            {/* 3. Rules to remember */}
+            <section className="mb-10" aria-labelledby="rules-heading">
+              <h2 id="rules-heading" className="mb-3 text-sm font-bold text-[#694e24]">
+                {fa(blueprint.keyRules.length)} قاعده برای یادآوری
+              </h2>
+              <ol className="space-y-2">
+                {blueprint.keyRules.map((rule, idx) => (
+                  <li key={idx} className="flex items-start gap-3">
+                    <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#d4af37]/35 text-xs font-bold text-[#3c2f00]">
+                      {fa(idx + 1)}
+                    </span>
+                    <p className="text-sm leading-7 text-[#2b241c]">{rule}</p>
+                  </li>
+                ))}
+              </ol>
+            </section>
+
+            <div className="flex flex-wrap items-center gap-3 print:hidden">
+              <button type="button" onClick={handleCopyText} className={primaryButton}>
+                {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+                <span aria-live="polite">{copied ? 'برنامه کپی شد' : 'کپی برنامه'}</span>
+              </button>
+              <button type="button" onClick={() => window.print()} className={secondaryButton}>
+                <Printer className="h-4 w-4" />
+                <span>چاپ یا ذخیرهٔ PDF</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleRestart}
+                className="ms-auto inline-flex items-center gap-2 rounded-full px-4 py-3 text-sm font-bold text-[#7d6542] transition-colors hover:bg-[#e9dcc2] hover:text-[#22180f]"
+              >
+                <RotateCcw className="h-4 w-4" />
+                <span>شروع دوبارهٔ کتاب</span>
+              </button>
             </div>
-
-            {/* CENTER SPINE CREASE */}
-            <div className="w-6 h-full bg-gradient-to-r from-[#20140c]/20 via-[#120a05]/45 to-[#20140c]/20 absolute left-1/2 -translate-x-1/2 z-20 pointer-events-none" />
-
-            {/* LEFT PAGE */}
-            <div className="w-1/2 h-full bg-[#f4eee0] relative overflow-hidden rounded-l-xl border-l border-[#d5c3aa]">
-              <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(#d5c3aa_1px,transparent_1px)] [background-size:14px_14px] opacity-40 mix-blend-multiply" />
-              <div className="pointer-events-none absolute right-0 top-0 bottom-0 w-8 bg-gradient-to-l from-[#20140c]/25 via-[#20140c]/10 to-transparent z-10" />
-              <div className="pointer-events-none absolute left-0 top-0 bottom-0 w-4 bg-gradient-to-r from-[#20140c]/15 to-transparent z-10" />
-              {renderLeftPage()}
-            </div>
-          </>
-        ) : (
-          /* MOBILE SINGLE PAGE */
-          <div className="w-full h-full bg-[#f4eee0] relative overflow-hidden rounded-xl border border-[#d5c3aa]">
-            <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(#d5c3aa_1px,transparent_1px)] [background-size:14px_14px] opacity-40 mix-blend-multiply" />
-            <div className="pointer-events-none absolute right-0 top-0 bottom-0 w-7 bg-gradient-to-l from-[#20140c]/20 via-[#20140c]/10 to-transparent z-10" />
-            <div className="pointer-events-none absolute left-0 top-0 bottom-0 w-4 bg-gradient-to-r from-[#20140c]/12 to-transparent z-10" />
-            {mobileLeaf === 0 ? renderRightPage() : renderLeftPage()}
-          </div>
-        )}
+          </article>
+        </div>
       </div>
     </div>
   );

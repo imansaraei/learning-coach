@@ -161,7 +161,7 @@ export const App: React.FC = () => {
   }
 
   return (
-    <div className="min-h-screen bg-surface text-on-surface flex flex-col font-vazir selection:bg-primary selection:text-on-primary transition-all duration-700 relative overflow-hidden">
+    <div className="min-h-screen bg-surface text-on-surface flex flex-col font-vazir selection:bg-primary selection:text-on-primary transition-all duration-700 relative overflow-hidden print:overflow-visible">
       {/* Background Ambient Candlelight Orbs */}
       {isCandlelit && (
         <div className="fixed inset-0 pointer-events-none z-0 overflow-hidden w-full h-full">
@@ -194,7 +194,7 @@ export const App: React.FC = () => {
       )}
 
       {/* Main View Area */}
-      <main className={`relative z-10 flex-1 ${viewMode === 'catalog' ? 'pb-16' : 'overflow-hidden'}`}>
+      <main className={`relative z-10 flex-1 ${viewMode === 'catalog' ? 'pb-16' : 'overflow-hidden print:overflow-visible'}`}>
         {viewMode === 'catalog' && (
           <BookSelector
             books={BOOKS_CURRICULUM}
