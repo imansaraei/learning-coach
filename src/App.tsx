@@ -18,6 +18,7 @@ export const App: React.FC = () => {
 
   const [currentBook, setCurrentBook] = useState<BookCurriculum | null>(null);
   const [currentModuleIndex, setCurrentModuleIndex] = useState<number>(0);
+  const [readerKey, setReaderKey] = useState<number>(0);
   const [viewMode, setViewMode] = useState<'catalog' | 'module' | 'blueprint'>('catalog');
   const [isStateDrawerOpen, setIsStateDrawerOpen] = useState<boolean>(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState<boolean>(false);
@@ -107,17 +108,24 @@ export const App: React.FC = () => {
     setViewMode('blueprint');
   };
 
-  const handleRestartBook = () => {
-    if (!currentBook) return;
+  // Asks first, then deletes the book's saved answers and conversations. Returns true if reset.
+  const resetBook = (bookId: string): boolean => {
+    const confirmed = window.confirm(
+      'همهٔ پاسخ‌ها و گفتگوهای این کتاب پاک می‌شود و کتاب از فصل ۱ شروع می‌شود. این کار برگشت‌پذیر نیست. ادامه می‌دهید؟'
+    );
+    if (!confirmed) return false;
     setSavedStates((prev) => {
-      return {
-        ...prev,
-        [currentBook.id]: {
-          ...currentBook.initialUserState
-        }
-      };
+      const next = { ...prev };
+      delete next[bookId];
+      return next;
     });
+    return true;
+  };
+
+  const handleRestartBook = () => {
+    if (!currentBook || !resetBook(currentBook.id)) return;
     setCurrentModuleIndex(0);
+    setReaderKey((k) => k + 1); // remount the reader so it starts fresh even on chapter 1
     setViewMode('module');
   };
 
@@ -183,6 +191,7 @@ export const App: React.FC = () => {
           <BookSelector
             books={BOOKS_CURRICULUM}
             onSelectBook={handleSelectBook}
+            onResetBook={(book) => resetBook(book.id)}
             savedStates={savedStates}
             isCandlelit={isCandlelit}
             onToggleCandlelight={() => setIsCandlelit((prev) => !prev)}
@@ -191,6 +200,7 @@ export const App: React.FC = () => {
 
         {viewMode === 'module' && currentBook && (
           <ModuleReader
+            key={readerKey}
             book={currentBook}
             moduleIndex={currentModuleIndex}
             userState={activeUserState}
@@ -198,6 +208,7 @@ export const App: React.FC = () => {
             onGoToNextModule={handleGoToNextModule}
             onShowBlueprint={handleShowBlueprint}
             onCloseBook={handleBackToBooks}
+            onRestartBook={handleRestartBook}
             isAudioMuted={isAudioMuted}
             onToggleAudioMute={() => setIsAudioMuted((prev) => !prev)}
           />

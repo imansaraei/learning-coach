@@ -187,12 +187,6 @@ ${blueprint.keyRules.map((r, i) => `${i + 1}. ${r}`).join('\n')}
     });
   };
 
-  const handleRestart = () => {
-    if (window.confirm('همهٔ پاسخ‌های این کتاب پاک می‌شود و از فصل ۱ شروع می‌کنید. ادامه می‌دهید؟')) {
-      onRestartBook();
-    }
-  };
-
   return (
     <div className="flex h-[100dvh] w-full flex-col bg-[#0e1013] font-vazir print:h-auto print:bg-white">
       <header className="shrink-0 border-b border-white/5 bg-[#0e1013] print:hidden">
@@ -272,7 +266,7 @@ ${blueprint.keyRules.map((r, i) => `${i + 1}. ${r}`).join('\n')}
               </button>
               <button
                 type="button"
-                onClick={handleRestart}
+                onClick={onRestartBook}
                 className="ms-auto inline-flex items-center gap-2 rounded-full px-4 py-3 text-sm font-bold text-[#7d6542] transition-colors hover:bg-[#e9dcc2] hover:text-[#22180f]"
               >
                 <RotateCcw className="h-4 w-4" />

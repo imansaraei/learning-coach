@@ -1,11 +1,12 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { BookCurriculum } from '../types/curriculum';
-import { ArrowLeft, CheckCircle2 } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, RotateCcw } from 'lucide-react';
 import { playPageTurnSound } from '../services/soundService';
 
 interface BookSelectorProps {
   books: BookCurriculum[];
   onSelectBook: (book: BookCurriculum) => void;
+  onResetBook: (book: BookCurriculum) => void;
   savedStates: Record<string, Record<string, any>>;
   isCandlelit: boolean;
   onToggleCandlelight: () => void;
@@ -14,6 +15,7 @@ interface BookSelectorProps {
 export const BookSelector: React.FC<BookSelectorProps> = ({
   books,
   onSelectBook,
+  onResetBook,
   savedStates,
 }) => {
   const [hoveredBookId, setHoveredBookId] = useState<string | null>(null);
@@ -308,7 +310,7 @@ export const BookSelector: React.FC<BookSelectorProps> = ({
           </div>
 
           {/* Open Book Action Button */}
-          <div className="shrink-0 pt-2 sm:pt-0">
+          <div className="shrink-0 pt-2 sm:pt-0 flex flex-col gap-2">
             <button
               onClick={() => handleBookClick(activeBook)}
               className="w-full sm:w-auto pr-5 pl-4 py-2.5 rounded-full bg-primary text-on-primary font-garamond font-bold text-sm flex items-center justify-center gap-2 shadow-[0_2px_12px_rgba(242,202,80,0.3)] hover:brightness-110 active:scale-[0.96] transition-[transform,filter] duration-150 ease-out cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface-container"
@@ -316,6 +318,16 @@ export const BookSelector: React.FC<BookSelectorProps> = ({
               <span>گشودن کتاب</span>
               <ArrowLeft className="w-4 h-4" />
             </button>
+            {hasProgress && (
+              <button
+                type="button"
+                onClick={() => onResetBook(activeBook)}
+                className="w-full sm:w-auto px-4 py-2 rounded-full border border-outline-variant/50 text-secondary hover:text-on-surface hover:bg-surface-container-high font-sans text-xs font-medium flex items-center justify-center gap-1.5 transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>شروع دوبارهٔ کتاب</span>
+              </button>
+            )}
           </div>
         </div>
       </div>

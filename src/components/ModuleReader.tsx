@@ -6,7 +6,7 @@ import { ChatTurn } from '../services/coachPrompt';
 import { playPageTurnSound } from '../services/soundService';
 import { LivingInkText } from './LivingInkText';
 import { twMerge } from 'tailwind-merge';
-import { Mic, MicOff, Volume2, VolumeX, ArrowLeft, X, Check, RotateCw } from 'lucide-react';
+import { Mic, MicOff, Volume2, VolumeX, ArrowLeft, X, Check, RotateCw, RotateCcw } from 'lucide-react';
 
 interface ModuleReaderProps {
   book: BookCurriculum;
@@ -16,6 +16,7 @@ interface ModuleReaderProps {
   onGoToNextModule: () => void;
   onShowBlueprint: () => void;
   onCloseBook: () => void;
+  onRestartBook: () => void;
   isAudioMuted: boolean;
   onToggleAudioMute: () => void;
 }
@@ -91,6 +92,7 @@ export const ModuleReader: React.FC<ModuleReaderProps> = ({
   onGoToNextModule,
   onShowBlueprint,
   onCloseBook,
+  onRestartBook,
   isAudioMuted,
   onToggleAudioMute,
 }) => {
@@ -518,6 +520,16 @@ export const ModuleReader: React.FC<ModuleReaderProps> = ({
               فصل {fa(moduleIndex + 1)} از {fa(totalModules)}
             </p>
           </div>
+          <button
+            type="button"
+            onClick={onRestartBook}
+            disabled={isLoading}
+            aria-label="شروع دوبارهٔ کتاب"
+            title="شروع دوبارهٔ کتاب"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[#d5c3aa] transition-colors hover:bg-white/5 hover:text-[#f2ca50] disabled:opacity-40"
+          >
+            <RotateCcw className="h-5 w-5" />
+          </button>
           <button
             type="button"
             onClick={handleToggleAudio}
