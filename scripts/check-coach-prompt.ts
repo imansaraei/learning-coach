@@ -16,6 +16,21 @@ let r = parseGeminiResponse(gemini({ reply: 'فهمیدم.', question: 'ساعت
 assert.equal(r.chapter_complete, false);
 assert.equal(r.question, 'ساعت چند؟');
 
+// A reply that repeats the follow-up question loses it (seen live in production).
+r = parseGeminiResponse(
+  gemini({
+    reply: 'این یک قضاوت است. بیایید ببینیم دوربین چه ثبت می‌کند. دقیقاً کجا هستید و چه ساعتی است؟',
+    question: 'دقیقاً کجا هستید و چه ساعتی است؟',
+    chapter_complete: false
+  }),
+  base
+);
+assert.equal(r.reply, 'این یک قضاوت است. بیایید ببینیم دوربین چه ثبت می‌کند.');
+
+// A reply that is only a question stays as it is.
+r = parseGeminiResponse(gemini({ reply: 'کی؟', question: 'کجا؟', chapter_complete: false }), base);
+assert.equal(r.reply, 'کی؟');
+
 // No question means the chapter is done; answer falls back to the reader's words.
 r = parseGeminiResponse(gemini({ reply: 'عالی.', chapter_complete: false }), base);
 assert.equal(r.chapter_complete, true);
