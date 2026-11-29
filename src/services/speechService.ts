@@ -1,3 +1,5 @@
+import { getStoredApiKey } from './geminiService';
+import { authService } from './authService';
 // Natural Persian TTS & Speech Recognition Service
 // Primary: High-fidelity Iranian Persian Neural TTS (/api/tts)
 // Secondary Fallback: Web Speech API (speechSynthesis)
@@ -93,11 +95,11 @@ class SpeechService {
     // Attempt Server-Side Natural Neural Voice
     try {
       this.isAudioLoading = true;
-      const clientApiKey = typeof window !== 'undefined' ? localStorage.getItem('gemini_api_key') : null;
+      const clientApiKey = getStoredApiKey();
 
       const response = await fetch('/api/tts', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...authService.sessionHeaders() },
         body: JSON.stringify({
           text: cleanText,
           clientApiKey: clientApiKey || undefined,

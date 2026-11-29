@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { BookCurriculum, ModuleData } from '../types/curriculum';
 import { speechService } from '../services/speechService';
-import { askCoach, getStoredApiKey, CoachError } from '../services/geminiService';
+import { askCoach, readerHasGeminiKey, CoachError } from '../services/geminiService';
 import { ChatTurn, CoachFailure } from '../services/coachPrompt';
 import { playPageTurnSound } from '../services/soundService';
 import { LivingInkText } from './LivingInkText';
@@ -39,8 +39,8 @@ const STEP_PHASES: (Phase | null)[] = ['read', 'explain', 'coach', null];
 const fa = (n: number) => n.toLocaleString('fa-IR');
 
 const COACH_ERROR_TEXT: Record<CoachFailure, string> = {
-  no_key: 'مربی با کلید Gemini خود شما کار می‌کند و هنوز کلیدی وارد نکرده‌اید. پاسخ شما ذخیره شده است. کلیدتان را اضافه کنید و دوباره امتحان کنید.',
-  invalid_key: 'کلید Gemini شما کار نمی‌کند. پاسخ شما ذخیره شده است. کلید را در تنظیمات بررسی کنید و دوباره امتحان کنید.',
+  no_key: 'هنوز کلید Gemini برای شما تنظیم نشده است. پاسخ شما ذخیره شده است. کلید خودتان را در تنظیمات وارد کنید یا از مدیر بخواهید برایتان کلید بگذارد.',
+  invalid_key: 'کلید Gemini کار نمی‌کند. پاسخ شما ذخیره شده است. اگر کلید را خودتان وارد کرده‌اید، آن را در تنظیمات بررسی کنید؛ اگر مدیر برایتان گذاشته، به او خبر دهید.',
   quota: 'سهمیهٔ امروز کلید Gemini شما تمام شده است. پاسخ شما ذخیره شده است. بعداً دوباره امتحان کنید یا بدون بازخورد مربی ادامه دهید.',
   unavailable: 'الان به مربی دسترسی نداریم. پاسخ شما ذخیره شده است. دوباره امتحان کنید یا بدون بازخورد مربی ادامه دهید.'
 };
@@ -130,7 +130,7 @@ export const ModuleReader: React.FC<ModuleReaderProps> = ({
   const [freshFrom, setFreshFrom] = useState<number>(Infinity); // coach turns at or after this index type themselves out
 
   const reflectionSparks = getPreCraftedSparks(book.id, moduleIndex);
-  const hasApiKey = Boolean(getStoredApiKey());
+  const hasApiKey = readerHasGeminiKey();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const threadEndRef = useRef<HTMLDivElement>(null);
@@ -474,7 +474,7 @@ export const ModuleReader: React.FC<ModuleReaderProps> = ({
             {!hasApiKey && (
               <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#c9a45c] bg-[#fbf3df] p-4">
                 <p className="min-w-0 flex-1 text-sm leading-7 text-[#4f3c21]">
-                  مربی با کلید Gemini خود شما کار می‌کند. برای گفتگو، اول کلیدتان را در تنظیمات وارد کنید.
+                  برای گفتگو با مربی کلید Gemini لازم است. کلید خودتان را در تنظیمات وارد کنید یا از مدیر بخواهید برایتان کلید بگذارد.
                 </p>
                 <button type="button" onClick={onOpenSettings} className={`${primaryButton} py-2`}>
                   افزودن کلید Gemini

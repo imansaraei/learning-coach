@@ -71,6 +71,7 @@ assert.equal(r.next_chapter_bridge, undefined);
 
 // Failures map to what the reader is told.
 assert.equal(classifyCoachFailure(429), 'quota');
+assert.equal(classifyCoachFailure(401, '{"error":"NO_API_KEY"}'), 'no_key');
 assert.equal(classifyCoachFailure(400, '{"error":{"message":"API key not valid. Please pass a valid API key."}}'), 'invalid_key');
 assert.equal(classifyCoachFailure(400, '{"error":{"message":"Invalid JSON payload"}}'), 'unavailable');
 assert.equal(classifyCoachFailure(403), 'invalid_key');

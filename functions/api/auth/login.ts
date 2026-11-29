@@ -1,9 +1,6 @@
 // Cloudflare Pages Function: /api/auth/login
-// User authentication endpoint
-
-interface Env {
-  USERS_KV?: any;
-}
+// User authentication endpoint. Returns a session token the browser sends as `Authorization: Bearer`.
+import { createSession, geminiKeyFor, Env, USER_SESSION_TTL } from '../../../src/server/auth';
 
 const KV_USERS_KEY = 'learning_coach_registered_users_v1';
 
@@ -60,10 +57,14 @@ export const onRequestPost = async ({ request, env }: { request: Request; env: E
     user.lastLogin = new Date().toISOString();
     await env.USERS_KV.put(KV_USERS_KEY, JSON.stringify(users));
 
+    const token = await createSession(env.USERS_KV, { role: 'user', username: user.username }, USER_SESSION_TTL);
+    const hasGeminiKey = Boolean(await env.USERS_KV.get(geminiKeyFor(user.username)));
+
     const { passwordHash: _, ...safeUser } = user;
     return new Response(JSON.stringify({
       success: true,
-      user: safeUser,
+      user: { ...safeUser, hasGeminiKey },
+      token,
       mustChangePassword: Boolean(user.mustChangePassword)
     }), {
       headers: { 'Content-Type': 'application/json' }
