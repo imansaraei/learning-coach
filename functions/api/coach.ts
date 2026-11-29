@@ -1,26 +1,21 @@
 // Cloudflare Pages Function: /api/coach
-// Runs one coaching turn on the edge so the Gemini key stays server-side.
+// Runs one coaching turn with the reader's own Gemini key (each reader brings their own).
 import { buildGeminiBody, geminiUrl, parseGeminiResponse, CoachRequest } from '../../src/services/coachPrompt';
-
-interface Env {
-  GEMINI_API_KEY?: string;
-}
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 
-export const onRequestPost = async ({ request, env }: { request: Request; env: Env }) => {
+export const onRequestPost = async ({ request }: { request: Request }) => {
   try {
     const { clientApiKey, ...coachRequest } = (await request.json()) as CoachRequest & { clientApiKey?: string };
-    const apiKey = env.GEMINI_API_KEY || clientApiKey;
-    if (!apiKey) {
-      return json({ error: 'NO_API_KEY', message: 'No Gemini API key available on server or client.' }, 400);
+    if (!clientApiKey) {
+      return json({ error: 'NO_API_KEY', message: 'Add your own Gemini API key in Settings.' }, 401);
     }
     if (!coachRequest?.chapter || !Array.isArray(coachRequest.conversation)) {
-      return json({ error: 'BAD_REQUEST', message: 'chapter and conversation are required.' }, 400);
+      return json({ error: 'BAD_REQUEST', message: 'chapter and conversation are required.' }, 422);
     }
 
-    const response = await fetch(geminiUrl(apiKey), {
+    const response = await fetch(geminiUrl(clientApiKey), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(buildGeminiBody(coachRequest))

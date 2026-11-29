@@ -110,6 +110,16 @@ function buildPrompt(req: CoachRequest): string {
   return lines.filter((l, i, a) => l !== '' || a[i - 1] !== '').join('\n');
 }
 
+export type CoachFailure = 'no_key' | 'invalid_key' | 'quota' | 'unavailable';
+
+/** Maps an HTTP status (and error text) from /api/coach or Gemini to what the reader should be told. */
+export function classifyCoachFailure(status: number, detail = ''): CoachFailure {
+  if (status === 429) return 'quota';
+  if (status === 401 || status === 403) return 'invalid_key';
+  if (status === 400 && /API[ _]?key/i.test(detail)) return 'invalid_key';
+  return 'unavailable';
+}
+
 /** Request body for Gemini's generateContent REST endpoint. */
 export function buildGeminiBody(req: CoachRequest) {
   return {

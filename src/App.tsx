@@ -209,6 +209,7 @@ export const App: React.FC = () => {
             onShowBlueprint={handleShowBlueprint}
             onCloseBook={handleBackToBooks}
             onRestartBook={handleRestartBook}
+            onOpenSettings={() => setIsSettingsOpen(true)}
             isAudioMuted={isAudioMuted}
             onToggleAudioMute={() => setIsAudioMuted((prev) => !prev)}
           />
