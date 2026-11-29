@@ -1,39 +1,41 @@
 import React, { useState, useEffect, useRef } from 'react';
-import {
-  BookCurriculum,
-  ModuleData,
-  DynamicCoachingResult,
-  GeneratedModuleContent
-} from '../types/curriculum';
+import { BookCurriculum, ModuleData } from '../types/curriculum';
 import { speechService } from '../services/speechService';
-import { generateCoachingResponse } from '../services/geminiService';
+import { askCoach } from '../services/geminiService';
+import { ChatTurn } from '../services/coachPrompt';
 import { playPageTurnSound } from '../services/soundService';
 import { LivingInkText } from './LivingInkText';
-import {
-  Mic,
-  MicOff,
-  Volume2,
-  Bookmark,
-  ArrowRight,
-  ArrowLeft,
-  CheckCircle2,
-  Feather
-} from 'lucide-react';
+import { twMerge } from 'tailwind-merge';
+import { Mic, MicOff, Volume2, VolumeX, ArrowLeft, X, Check, RotateCw, RotateCcw } from 'lucide-react';
 
 interface ModuleReaderProps {
   book: BookCurriculum;
   moduleIndex: number;
   userState: Record<string, any>;
-  authoredModules?: Record<number, GeneratedModuleContent>;
-  onCompleteModuleTurn: (result: DynamicCoachingResult) => void;
+  onUpdateBookState: (update: (state: Record<string, any>) => Record<string, any>) => void;
   onGoToNextModule: () => void;
   onShowBlueprint: () => void;
   onCloseBook: () => void;
+  onRestartBook: () => void;
   isAudioMuted: boolean;
   onToggleAudioMute: () => void;
 }
 
-const ROMAN_NUMERALS = ['I', 'II', 'III', 'IV', 'V', 'VI'];
+/** What is stored per chapter under userState.chapters[index]. */
+interface ChapterRecord {
+  conversation: ChatTurn[];
+  complete?: boolean;
+  offline?: boolean;
+  summary?: string;
+  bridgeToNext?: string;
+}
+
+type Phase = 'read' | 'explain' | 'coach';
+
+const STEPS = ['مدل', 'توضیح', 'گفتگو', 'جمع‌بندی'];
+const STEP_PHASES: (Phase | null)[] = ['read', 'explain', 'coach', null];
+
+const fa = (n: number) => n.toLocaleString('fa-IR');
 
 // Pre-crafted reflection sparks tailored for each book
 const getPreCraftedSparks = (bookId: string, moduleIdx: number): string[] => {
@@ -77,179 +79,65 @@ const getPreCraftedSparks = (bookId: string, moduleIdx: number): string[] => {
   }
 };
 
-// Helper to extract personalized user context for diagram steps
-const getUserContextForStep = (
-  stepLabel: string,
-  userState: Record<string, any>
-): string | null => {
-  if (!userState || Object.keys(userState).length === 0) return null;
 
-  const normalized = stepLabel.toLowerCase();
-
-  const getVal = (keys: string[]): string | null => {
-    for (const key of keys) {
-      const val = userState[key];
-      if (typeof val === 'string' && val.trim().length > 0) {
-        return val.trim();
-      }
-    }
-    return null;
-  };
-
-  let matched: string | null = null;
-
-  if (normalized.includes('نشانه') || normalized.includes('cue')) {
-    matched = getVal(['specific_cue', 'cue', 'cue_category']);
-  } else if (normalized.includes('روتین') || normalized.includes('routine') || normalized.includes('پاسخ رفتاری')) {
-    if (normalized.includes('جدید') || normalized.includes('سازنده') || normalized.includes('جایگزین')) {
-      matched = getVal(['golden_rule_replacement_routine', 'action', 'new_routine']);
-    } else {
-      matched = getVal(['undesirable_routine', 'routine', 'target_behavior_box3']);
-    }
-  } else if (normalized.includes('پاداش') || normalized.includes('reward') || normalized.includes('اشتیاق') || normalized.includes('craving')) {
-    matched = getVal(['real_craving_and_reward', 'reward', 'craving']);
-  } else if (normalized.includes('هویت') || normalized.includes('identity')) {
-    matched = getVal(['target_identity', 'identity']);
-  } else if (normalized.includes('نتایج') || normalized.includes('outcomes')) {
-    matched = getVal(['current_outcome_focus', 'outcome']);
-  } else if (normalized.includes('لنگر') || normalized.includes('عادت فعلی') || normalized.includes('anchor')) {
-    matched = getVal(['habit_stacking_rule', 'anchor']);
-  } else if (normalized.includes('الحاق') || normalized.includes('عادت جدید') || normalized.includes('۲ دقیقه') || normalized.includes('2 دقیقه')) {
-    matched = getVal(['two_minute_version', 'action']);
-  } else if (normalized.includes('جعبه ۱') || normalized.includes('جعبه 1') || normalized.includes('عینی') || normalized.includes('بالادست') || normalized.includes('فضای شخصی')) {
-    matched = getVal(['upstream_redesign_strategy', 'objective_environment_box1']);
-  } else if (normalized.includes('جعبه ۲') || normalized.includes('جعبه 2') || normalized.includes('تفسیر')) {
-    matched = getVal(['internal_interpretations_box2']);
-  } else if (normalized.includes('جعبه ۳') || normalized.includes('جعبه 3') || normalized.includes('پایین‌دست')) {
-    matched = getVal(['target_behavior_box3', 'undesirable_routine']);
-  } else if (normalized.includes('سیستم ۱') || normalized.includes('سیستم 1')) {
-    matched = getVal(['impulsive_decision_context', 'system1_triggers_and_heuristics']);
-  } else if (normalized.includes('سیستم ۲') || normalized.includes('سیستم 2') || normalized.includes('وقفه')) {
-    matched = getVal(['system2_interception_protocol']);
-  } else if (normalized.includes('منافع بالا') || normalized.includes('گفتگو') || normalized.includes('high stakes')) {
-    matched = getVal(['high_stakes_situation']);
-  } else if (normalized.includes('انگیزه') || normalized.includes('هدف مشترک')) {
-    matched = getVal(['mutual_purpose_definition']);
-  } else if (normalized.includes('کنتراست') || normalized.includes('شفاف‌سازی')) {
-    matched = getVal(['contrasting_statement_ready']);
-  } else if (normalized.includes('همتا') || normalized.includes('پیرامون') || normalized.includes('مربی')) {
-    const val = userState['applied_situational_levers'];
-    if (Array.isArray(val) && val.length > 0) return val.join('، ');
-    if (typeof val === 'string' && val.trim().length > 0) return val.trim();
-  } else if (normalized.includes('والد') || normalized.includes('کودک') || normalized.includes('نفسانی') || normalized.includes('ego')) {
-    matched = getVal(['dominant_ego_state']);
-  } else if (normalized.includes('وضعیت') || normalized.includes('تله') || normalized.includes('ناخوب') || normalized.includes('position')) {
-    matched = getVal(['life_position_trap']);
-  } else if (normalized.includes('متقاطع') || normalized.includes('بالغ') || normalized.includes('transaction')) {
-    matched = getVal(['crossed_transaction_cure']);
-  } else if (normalized.includes('وقفه') || normalized.includes('۱۰ ثانیه') || normalized.includes('10 ثانیه') || normalized.includes('driver')) {
-    matched = getVal(['adult_mastery_protocol_48h']);
-  } else if (normalized.includes('پایداری') || normalized.includes('حس مثبت') || normalized.includes('متقابل') || normalized.includes('lasting') || normalized.includes('positive') || normalized.includes('reciprocal')) {
-    matched = getVal(['target_friend_and_pillar']);
-  } else if (normalized.includes('هسته') || normalized.includes('حلقه') || normalized.includes('رانش') || normalized.includes('۵۰ ساعته') || normalized.includes('circle')) {
-    matched = getVal(['neglected_inner_circle_friend']);
-  } else if (normalized.includes('دوسوگرا') || normalized.includes('نشتی') || normalized.includes('عصبی') || normalized.includes('پوست')) {
-    matched = getVal(['ambivalent_relationship_leak']);
-  } else if (normalized.includes('آیین') || normalized.includes('۴۸ ساعت') || normalized.includes('آزمون')) {
-    matched = getVal(['friendship_micro_ritual_48h']);
-  }
-
-  if (!matched) return null;
-
-  const clean = matched.replace(/^["'«]+|["'»]+$/g, '').trim();
-  return clean.length > 36 ? `${clean.slice(0, 33)}...` : clean;
-};
+const primaryButton =
+  'inline-flex items-center justify-center gap-2 rounded-full bg-[#20140c] px-6 py-3 text-sm font-bold text-[#f2ca50] shadow-md transition-[transform,background-color] duration-150 ease-out hover:bg-[#342014] active:scale-[0.97] disabled:opacity-40 disabled:active:scale-100';
+const secondaryButton =
+  'inline-flex items-center justify-center gap-2 rounded-full px-4 py-3 text-sm font-bold text-[#694e24] transition-colors duration-150 hover:bg-[#e9dcc2] hover:text-[#22180f] disabled:opacity-40';
 
 export const ModuleReader: React.FC<ModuleReaderProps> = ({
   book,
   moduleIndex,
   userState,
-  authoredModules,
-  onCompleteModuleTurn,
+  onUpdateBookState,
   onGoToNextModule,
   onShowBlueprint,
   onCloseBook,
+  onRestartBook,
   isAudioMuted,
   onToggleAudioMute,
 }) => {
   const currentModule: ModuleData = book.modules[moduleIndex];
-  const isLastModule = moduleIndex === book.modules.length - 1;
-  const romanNumeral = ROMAN_NUMERALS[moduleIndex] || `No. ${moduleIndex + 1}`;
+  const lesson = currentModule.staticCoreLesson;
+  const prompt = currentModule.interactivePrompt;
+  const totalModules = book.modules.length;
+  const isLastModule = moduleIndex === totalModules - 1;
 
-  const generatedContent = authoredModules?.[moduleIndex];
-  const effectiveLesson = generatedContent
-    ? {
-        headline: generatedContent.headline,
-        concept: generatedContent.concept,
-        keyTakeaway: generatedContent.keyTakeaway,
-        diagramSteps: generatedContent.diagramSteps?.map((s) => ({
-          label: s.label,
-          description: s.desc,
-        })) || currentModule.staticCoreLesson.diagramSteps,
-      }
-    : currentModule.staticCoreLesson;
+  const chapters: Record<number, ChapterRecord> = userState?.chapters || {};
+  const record: ChapterRecord | undefined = chapters[moduleIndex];
+  const openingTurn: ChatTurn = { role: 'coach', text: prompt.question };
+  const conversation: ChatTurn[] = record?.conversation?.length ? record.conversation : [openingTurn];
+  const isComplete = Boolean(record?.complete);
+  const hasReplied = conversation.some((t) => t.role === 'reader');
+  const bridgeIn = chapters[moduleIndex - 1]?.bridgeToNext;
 
-  const effectivePrompt = generatedContent
-    ? {
-        question: generatedContent.question,
-        placeholder: generatedContent.placeholder || currentModule.interactivePrompt.placeholder,
-        stateTargetKey: currentModule.interactivePrompt.stateTargetKey,
-      }
-    : currentModule.interactivePrompt;
-
-  const targetKey = effectivePrompt.stateTargetKey;
-  const initialAnswer = (userState && userState[targetKey]) ? String(userState[targetKey]) : '';
-
-  const [userInput, setUserInput] = useState<string>(initialAnswer);
+  const [phase, setPhase] = useState<Phase>('read');
+  const [userInput, setUserInput] = useState<string>('');
   const [isListening, setIsListening] = useState<boolean>(false);
   const [stopListeningFn, setStopListeningFn] = useState<(() => void) | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(false);
-  const [coachingResult, setCoachingResult] = useState<DynamicCoachingResult | null>(null);
+  const [coachUnavailable, setCoachUnavailable] = useState<boolean>(false);
   const [speechError, setSpeechError] = useState<string | null>(null);
-
-  // Responsive book spread state (Double-page horizontal vs single-page vertical)
-  const [isDoublePage, setIsDoublePage] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return true;
-    return window.innerWidth >= 768 && window.innerWidth > window.innerHeight;
-  });
-
-  // Mobile/Single page sub-leaf: 0 = Lesson & Diagram, 1 = Living Inscription & Response
-  const [mobileLeaf, setMobileLeaf] = useState<0 | 1>(0);
-
-  // Page turn flip state & direction
-  const [isTurningPage, setIsTurningPage] = useState<boolean>(false);
-  const [turnDirection, setTurnDirection] = useState<'forward' | 'backward'>('forward');
+  const [freshFrom, setFreshFrom] = useState<number>(Infinity); // coach turns at or after this index type themselves out
 
   const reflectionSparks = getPreCraftedSparks(book.id, moduleIndex);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const threadEndRef = useRef<HTMLDivElement>(null);
+  const lessonSpeech = `${currentModule.title}. ${lesson.headline} ${lesson.concept}`;
+
+  const goToPhase = (next: Phase) => {
+    setPhase(next);
+    scrollRef.current?.scrollTo({ top: 0 });
+  };
 
   useEffect(() => {
-    const handleResize = () => {
-      const wide = window.innerWidth >= 768;
-      const landscape = window.innerWidth > window.innerHeight;
-      setIsDoublePage(wide || (landscape && window.innerWidth >= 640));
-    };
-    window.addEventListener('resize', handleResize);
-    window.addEventListener('orientationchange', handleResize);
-    return () => {
-      window.removeEventListener('resize', handleResize);
-      window.removeEventListener('orientationchange', handleResize);
-    };
-  }, []);
-
-  useEffect(() => {
-    const existingAnswer = (userState && userState[effectivePrompt.stateTargetKey])
-      ? String(userState[effectivePrompt.stateTargetKey])
-      : '';
-    setUserInput(existingAnswer);
-    setCoachingResult(null);
-    setMobileLeaf(0);
+    setUserInput('');
+    setCoachUnavailable(false);
+    setFreshFrom(Infinity);
+    goToPhase('read');
     speechService.stop();
-
-    if (!isAudioMuted) {
-      const textToRead = `${currentModule.title}. ${effectiveLesson.headline} ${effectiveLesson.concept}`;
-      speechService.speak(textToRead);
-    }
+    if (!isAudioMuted) speechService.speak(lessonSpeech);
 
     return () => {
       speechService.stop();
@@ -257,16 +145,31 @@ export const ModuleReader: React.FC<ModuleReaderProps> = ({
     };
   }, [moduleIndex, book.id]);
 
-  const triggerPageTurn = (action: () => void, direction: 'forward' | 'backward' = 'forward') => {
-    setTurnDirection(direction);
-    setIsTurningPage(true);
-    playPageTurnSound();
-    setTimeout(() => {
-      action();
-      setTimeout(() => {
-        setIsTurningPage(false);
-      }, 40);
-    }, 360);
+  // Keep the newest message in view while the conversation grows.
+  useEffect(() => {
+    if (phase === 'coach' && hasReplied) {
+      threadEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    }
+  }, [conversation.length, isLoading, isComplete, coachUnavailable, phase]);
+
+  const saveChapter = (patch: Partial<ChapterRecord>, extra: Record<string, any> = {}) => {
+    onUpdateBookState((state) => {
+      const all: Record<number, ChapterRecord> = state.chapters || {};
+      return {
+        ...state,
+        ...extra,
+        chapters: { ...all, [moduleIndex]: { ...(all[moduleIndex] || { conversation: [] }), ...patch } }
+      };
+    });
+  };
+
+  const latestCoachText = () =>
+    [...conversation].reverse().find((t) => t.role === 'coach')?.text || prompt.question;
+
+  const handleToggleAudio = () => {
+    if (isAudioMuted) speechService.speak(phase === 'coach' ? latestCoachText() : lessonSpeech);
+    else speechService.stop();
+    onToggleAudioMute();
   };
 
   const toggleListening = () => {
@@ -277,9 +180,7 @@ export const ModuleReader: React.FC<ModuleReaderProps> = ({
     } else {
       setSpeechError(null);
       const stop = speechService.startListening(
-        (transcript) => {
-          setUserInput((prev) => (prev ? `${prev} ${transcript}` : transcript));
-        },
+        (transcript) => setUserInput((prev) => (prev ? `${prev} ${transcript}` : transcript)),
         (listeningState) => setIsListening(listeningState),
         (err) => {
           setSpeechError(err);
@@ -291,504 +192,425 @@ export const ModuleReader: React.FC<ModuleReaderProps> = ({
   };
 
   const handleSparkClick = (sparkText: string) => {
-    setUserInput((prev) => {
-      if (!prev) return `در موقعیت من: ${sparkText}، `;
-      return `${prev} (تمرکز بر: ${sparkText})`;
-    });
-    if (textareaRef.current) {
-      textareaRef.current.focus();
-    }
+    setUserInput((prev) => (prev ? `${prev} ${sparkText}` : sparkText));
+    textareaRef.current?.focus();
   };
 
-  const handleSubmitInscription = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!userInput.trim() || isLoading) return;
-
-    if (isListening && stopListeningFn) {
-      stopListeningFn();
-      setIsListening(false);
-    }
-
+  // Ask the coach to answer the conversation as it stands (last turn is the reader's).
+  const runCoachTurn = async (conv: ChatTurn[]) => {
     setIsLoading(true);
-    setSpeechError(null);
+    setCoachUnavailable(false);
+    const earlierSummaries = book.modules
+      .slice(0, moduleIndex)
+      .map((_, i) => chapters[i]?.summary)
+      .filter((s): s is string => Boolean(s));
+    const nextModule = book.modules[moduleIndex + 1];
 
     try {
-      const nextModule = book.modules[moduleIndex + 1] || null;
-      const result = await generateCoachingResponse(
-        book,
-        currentModule,
-        userInput.trim(),
-        userState,
-        nextModule
-      );
+      const reply = await askCoach({
+        book: { titleFa: book.titleFa, authorFa: book.authorFa, frameworkNameFa: book.frameworkNameFa },
+        chapter: {
+          number: moduleIndex + 1,
+          total: totalModules,
+          title: currentModule.title,
+          headline: lesson.headline,
+          concept: lesson.concept,
+          question: prompt.question,
+          contextHint: prompt.contextHint
+        },
+        nextChapter: nextModule
+          ? { title: nextModule.title, headline: nextModule.staticCoreLesson.headline }
+          : null,
+        earlierSummaries,
+        conversation: conv
+      });
 
-      setCoachingResult(result);
-      onCompleteModuleTurn(result);
+      const nextConv: ChatTurn[] = [...conv, { role: 'coach', text: reply.reply }];
+      if (reply.question) nextConv.push({ role: 'coach', text: reply.question });
+      setFreshFrom(conv.length);
 
-      if (!isAudioMuted && result.coaching_response) {
-        speechService.speak(result.coaching_response);
+      if (reply.chapter_complete) {
+        saveChapter(
+          { conversation: nextConv, complete: true, summary: reply.chapter_summary, bridgeToNext: reply.next_chapter_bridge },
+          {
+            [prompt.stateTargetKey]: reply.answer,
+            status: isLastModule ? 'completed_blueprint' : 'in_progress'
+          }
+        );
+      } else {
+        saveChapter({ conversation: nextConv });
       }
+
+      if (!isAudioMuted) speechService.speak([reply.reply, reply.question].filter(Boolean).join(' '));
     } catch (err) {
-      console.error('Inscription coaching turn failed:', err);
+      console.error('Coach turn failed:', err);
+      setCoachUnavailable(true);
     } finally {
       setIsLoading(false);
     }
   };
 
-  // =========================================================================
-  // RIGHT PAGE CONTENT (Lesson & Schematicus Mentis)
-  // =========================================================================
-  const renderRightPage = () => (
-    <div className="w-full h-full flex flex-col justify-between select-text p-6 sm:p-9 relative">
-      {/* Top Folio Header */}
-      <div>
-        <div className="flex items-center justify-between border-b border-[#aa936d]/30 pb-2 mb-4">
-          <span className="font-garamond text-xs tracking-[0.2em] text-[#785b30] uppercase font-bold">
-            LIBER {romanNumeral} · {book.titleEn.split(':')[0]}
-          </span>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                if (speechService.isSpeaking()) {
-                  speechService.stop();
-                } else {
-                  speechService.speak(`${currentModule.title}. ${effectiveLesson.headline} ${effectiveLesson.concept}`);
-                }
-              }}
-              className="text-[#785b30] hover:text-[#996515] active:scale-[0.96] px-2 py-0.5 rounded-full hover:bg-[#aa936d]/20 border border-[#aa936d]/30 transition-transform duration-150 ease-out cursor-pointer flex items-center gap-1 shrink-0"
-              title="پخش/توقف صوت طبیعی فارسی"
-            >
-              <Volume2 className="w-3 h-3" />
-              <span className="text-[10px] font-sans font-medium">صوت طبیعی</span>
-            </button>
-            <span
-              className="font-garamond text-xs text-[#846b4b] italic truncate max-w-[110px] sm:max-w-xs"
-              title={`فصل ${romanNumeral}: ${currentModule.frameworkStep}`}
-            >
-              فصل {romanNumeral}: {currentModule.frameworkStep}
-            </span>
-          </div>
+  const handleSend = (e?: React.FormEvent) => {
+    e?.preventDefault();
+    const text = userInput.trim();
+    if (!text || isLoading) return;
+    if (isListening && stopListeningFn) {
+      stopListeningFn();
+      setIsListening(false);
+    }
+    const conv: ChatTurn[] = [...conversation, { role: 'reader', text }];
+    saveChapter({ conversation: conv });
+    setUserInput('');
+    runCoachTurn(conv);
+  };
+
+  // No coach reachable: keep the reader's own words and let them move on, without faking feedback.
+  const handleContinueWithoutCoach = () => {
+    const answers = conversation.filter((t) => t.role === 'reader').map((t) => t.text);
+    saveChapter(
+      { conversation, complete: true, offline: true },
+      {
+        [prompt.stateTargetKey]: answers.join(' — '),
+        status: isLastModule ? 'completed_blueprint' : 'in_progress'
+      }
+    );
+    setCoachUnavailable(false);
+  };
+
+  const handleNext = () => {
+    playPageTurnSound();
+    if (isLastModule) onShowBlueprint();
+    else onGoToNextModule();
+  };
+
+  const activeStep = phase === 'read' ? 0 : phase === 'explain' ? 1 : isComplete ? 3 : 2;
+
+  // ---------------------------------------------------------------------------
+  // Step 1: read the one idea of this chapter
+  // ---------------------------------------------------------------------------
+  const renderRead = () => (
+    <>
+      {bridgeIn && (
+        <div className="mb-8 rounded-xl border border-[#e2d5bd] bg-[#fbf8f0] p-4">
+          <p className="mb-1 text-xs font-bold text-[#785b30]">مربی شما</p>
+          <p className="text-[15px] leading-8 text-[#162744]">{bridgeIn}</p>
         </div>
+      )}
 
-        {/* Chapter Title */}
-        <h2 className="font-garamond text-2xl sm:text-3xl font-extrabold text-[#22180f] tracking-tight leading-snug mb-2">
-          {currentModule.title}
-        </h2>
+      <p className="mb-2 text-xs font-bold text-[#785b30]">
+        فصل {fa(moduleIndex + 1)} · حدود {fa(currentModule.estimatedMinutes)} دقیقه
+      </p>
+      <h1 className="mb-6 font-garamond text-2xl font-extrabold leading-snug text-[#22180f] sm:text-3xl">
+        {currentModule.title}
+      </h1>
 
-        {/* Vintage Ornamental Flourish */}
-        <svg aria-hidden="true" className="w-28 h-3 text-[#9d7d49] mb-3" fill="currentColor" viewBox="0 0 160 16">
-          <path
-            d="M80 0 C74 5 62 8 48 8 C38 8 20 4 12 1 C6 -1 0 5 0 8 C0 11 6 17 12 15 C20 12 38 8 48 8 C62 8 74 11 80 16 C86 11 98 8 112 8 C122 8 140 12 148 15 C154 17 160 11 160 8 C160 5 154 -1 148 1 C140 4 122 8 112 8 C98 8 86 5 80 0 Z"
-            opacity="0.8"
-          />
-          <circle cx="80" cy="8" fill="#694b20" r="2.5" />
-        </svg>
+      <p className="mb-8 border-s-4 border-[#c9a45c] ps-4 text-lg font-bold leading-9 text-[#2a1d0f] sm:text-xl sm:leading-10">
+        {lesson.headline}
+      </p>
 
-        {/* Headline Quote (Iron-Gall Ink) */}
-        <div className="mb-4 pr-3 border-r-3 border-[#8c6a35]">
-          <p className="font-garamond text-base sm:text-lg font-bold text-[#2a1d0f] leading-relaxed">
-            «{effectiveLesson.headline}»
-          </p>
+      {lesson.diagramSteps && lesson.diagramSteps.length > 0 && (
+        <section className="mb-8" aria-labelledby="model-heading">
+          <h2 id="model-heading" className="mb-3 text-sm font-bold text-[#694e24]">
+            مدل این فصل در {fa(lesson.diagramSteps.length)} قدم
+          </h2>
+          <ol className="space-y-2">
+            {lesson.diagramSteps.map((step, idx) => (
+              <li
+                key={idx}
+                className="flex items-start gap-3 rounded-xl border border-[#e2d5bd] bg-[#fbf8f0] p-3 sm:p-4"
+              >
+                <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#d4af37]/35 text-xs font-bold text-[#3c2f00]">
+                  {fa(idx + 1)}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-bold text-[#3a2c1d]">{step.label}</p>
+                  <p className="mt-0.5 text-sm leading-7 text-[#4f4639]">{step.description}</p>
+                </div>
+              </li>
+            ))}
+          </ol>
+        </section>
+      )}
+
+      <button type="button" onClick={() => goToPhase('explain')} className={`${primaryButton} w-full sm:w-auto`}>
+        <span>ادامه: توضیح کامل این فصل</span>
+        <ArrowLeft className="h-4 w-4" />
+      </button>
+    </>
+  );
+
+  // ---------------------------------------------------------------------------
+  // Step 2: the full explanation of the chapter's idea
+  // ---------------------------------------------------------------------------
+  const renderExplain = () => (
+    <>
+      <p className="mb-2 text-xs font-bold text-[#785b30]">فصل {fa(moduleIndex + 1)} · {currentModule.title}</p>
+      <h1 className="mb-6 font-garamond text-2xl font-extrabold leading-snug text-[#22180f] sm:text-3xl">
+        توضیح کامل این فصل
+      </h1>
+
+      <p className="mb-8 whitespace-pre-line text-base leading-9 text-[#2c2a26]">{lesson.concept}</p>
+
+      {lesson.keyTakeaway && (
+        <div className="mb-10 rounded-xl border-2 border-[#c9a45c] bg-[#fbf8f0] p-4">
+          <p className="mb-1 text-xs font-bold text-[#5c4013]">نکتهٔ کلیدی</p>
+          <p className="text-[15px] font-semibold leading-8 text-[#1f1911]">{lesson.keyTakeaway}</p>
         </div>
+      )}
 
-        {/* Core Lesson Concept (Tom Riddle's Diary Living Ink Effect) */}
-        <div className="font-vazir text-xs sm:text-sm text-[#222933] leading-relaxed mb-4">
-          <LivingInkText
-            key={`concept-${book.id}-${moduleIndex}`}
-            text={effectiveLesson.concept}
-            speedMs={25}
-            inkColor="#222933"
-          />
-        </div>
+      <div className="flex flex-wrap items-center gap-3">
+        <button type="button" onClick={() => goToPhase('coach')} className={primaryButton}>
+          <span>{isComplete ? 'دیدن گفتگو با مربی' : hasReplied ? 'ادامهٔ گفتگو با مربی' : 'شروع گفتگو با مربی'}</span>
+          <ArrowLeft className="h-4 w-4" />
+        </button>
+        <button type="button" onClick={() => goToPhase('read')} className={secondaryButton}>
+          بازگشت به مدل
+        </button>
       </div>
+    </>
+  );
 
-      {/* Classical Manuscript Engraving: Diagram of Behavioral Structure */}
-      {effectiveLesson.diagramSteps && (
-        <div className="my-auto bg-[#eee4d0]/90 rounded-xl p-3 sm:p-4 border border-[#aa936d]/40 shadow-[inset_0_1px_3px_rgba(42,26,16,0.12)]">
-          <div className="flex items-center justify-between border-b border-[#aa936d]/30 pb-1.5 mb-2">
-            <span className="font-garamond text-xs font-bold text-[#694e24] flex items-center gap-1.5">
-              <span className="material-symbols-outlined text-[15px] opacity-80">account_tree</span>
-              <span>طرح‌وارهٔ ساختار رفتار</span>
-            </span>
-            <span className="font-garamond text-[11px] text-[#846b4b] italic">
-              {currentModule.frameworkStep.split(':')[0]}
-            </span>
-          </div>
+  // ---------------------------------------------------------------------------
+  // Step 3: a short conversation with the coach, ending in a summary
+  // ---------------------------------------------------------------------------
+  const renderCoach = () => (
+    <>
+      <p className="mb-6 text-xs font-bold text-[#785b30]">
+        تمرین فصل {fa(moduleIndex + 1)} · {currentModule.title}
+      </p>
 
-          {isDoublePage ? (
-            <div
-              className="grid gap-2"
-              style={{
-                gridTemplateColumns: `repeat(${Math.min(effectiveLesson.diagramSteps.length, 4)}, minmax(0, 1fr))`,
-              }}
-            >
-              {effectiveLesson.diagramSteps.map((step, idx) => {
-                const userAnnotation = getUserContextForStep(step.label, userState);
-                return (
-                  <div
-                    key={idx}
-                    className="bg-[#fcfaf3] border border-[#d5c3aa] rounded-lg p-2.5 flex flex-col justify-between shadow-2xs transition-colors"
-                  >
-                    <div>
-                      <div className="flex items-center gap-1.5 font-garamond text-xs text-[#574236] font-bold mb-1">
-                        <span className="w-4 h-4 rounded-full bg-[#d4af37]/35 text-[#3c2f00] text-[10px] flex items-center justify-center font-bold shrink-0">
-                          {idx + 1}
-                        </span>
-                        <span className="break-words leading-tight">{step.label}</span>
-                      </div>
+      <ol className="space-y-3" aria-live="polite">
+        {conversation.map((turn, idx) => {
+          const isCoach = turn.role === 'coach';
+          const startsGroup = idx === 0 || conversation[idx - 1].role !== turn.role;
+          return (
+            <li key={idx} className={`flex flex-col ${isCoach ? 'items-start' : 'items-end'}`}>
+              {startsGroup && (
+                <span className="mb-1 px-1 text-xs font-bold text-[#785b30]">{isCoach ? 'مربی' : 'شما'}</span>
+              )}
+              <div
+                className={
+                  isCoach
+                    ? 'max-w-[90%] rounded-2xl rounded-ss-md border border-[#e2d5bd] bg-[#fbf8f0] px-4 py-3 text-[15px] leading-8 text-[#162744]'
+                    : 'max-w-[85%] whitespace-pre-line rounded-2xl rounded-se-md bg-[#2a1d12] px-4 py-3 text-[15px] leading-8 text-[#f4eee0]'
+                }
+              >
+                {isCoach && idx >= freshFrom ? (
+                  <LivingInkText text={turn.text} speedMs={10} inkColor="#162744" />
+                ) : (
+                  turn.text
+                )}
+                {idx === 0 && prompt.contextHint && (
+                  <p className="mt-2 border-t border-[#e2d5bd] pt-2 text-sm leading-7 text-[#5c4f3c]">
+                    {prompt.contextHint}
+                  </p>
+                )}
+              </div>
+            </li>
+          );
+        })}
 
-                      {userAnnotation && (
-                        <div
-                          className="my-1 px-1.5 py-0.5 rounded bg-[#e8dbc3]/70 border border-[#c4ae8f]/50 text-[10px] text-[#1c2430] font-vazir font-semibold leading-tight line-clamp-1"
-                          title={userAnnotation}
-                        >
-                          «{userAnnotation}»
-                        </div>
-                      )}
-                    </div>
-
-                    <p className="text-[11px] text-[#3f382f] leading-snug font-vazir line-clamp-3 mt-1">
-                      {step.description}
-                    </p>
-                  </div>
-                );
-              })}
+        {isLoading && (
+          <li className="flex flex-col items-start">
+            <div className="rounded-2xl rounded-ss-md border border-[#e2d5bd] bg-[#fbf8f0] px-4 py-3 text-sm text-[#785b30]">
+              <span className="animate-pulse">مربی دارد پاسخ شما را می‌خواند…</span>
             </div>
-          ) : (
-            /* Mobile Vertical Flow with high legibility and zero awkward truncation */
-            <div className="flex flex-col gap-1.5">
-              {effectiveLesson.diagramSteps.map((step, idx) => {
-                const userAnnotation = getUserContextForStep(step.label, userState);
-                return (
-                  <div
-                    key={idx}
-                    className="bg-[#fcfaf3] border border-[#d5c3aa] rounded-lg p-2 flex items-start gap-2 shadow-2xs"
-                  >
-                    <span className="w-5 h-5 rounded-full bg-[#d4af37]/35 text-[#3c2f00] text-[10px] flex items-center justify-center font-bold shrink-0 mt-0.5">
-                      {idx + 1}
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center justify-between gap-1 flex-wrap">
-                        <span className="font-garamond text-xs text-[#574236] font-bold">
-                          {step.label}
-                        </span>
-                        {userAnnotation && (
-                          <span
-                            className="px-1.5 py-0.5 rounded bg-[#e8dbc3]/70 border border-[#c4ae8f]/50 text-[9.5px] text-[#1c2430] font-vazir font-semibold truncate max-w-[130px]"
-                            title={userAnnotation}
-                          >
-                            «{userAnnotation}»
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-[10.5px] text-[#3f382f] leading-relaxed font-vazir mt-0.5">
-                        {step.description}
-                      </p>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
+          </li>
+        )}
+      </ol>
 
-          <div className="mt-2 text-center font-garamond text-[11px] text-[#4f3c21] italic bg-[#fbf8f0]/95 px-2 py-1 rounded border border-[#aa936d]/20">
-            « {effectiveLesson.keyTakeaway} »
+      {coachUnavailable && (
+        <div role="alert" className="mt-6 rounded-xl border border-rose-300 bg-rose-50 p-4">
+          <p className="mb-3 text-sm leading-7 text-rose-900">
+            الان به مربی دسترسی نداریم. پاسخ شما ذخیره شده است. دوباره امتحان کنید یا بدون بازخورد مربی ادامه دهید.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={() => runCoachTurn(conversation)} className={primaryButton}>
+              <RotateCw className="h-4 w-4" />
+              <span>دوباره امتحان کنید</span>
+            </button>
+            <button type="button" onClick={handleContinueWithoutCoach} className={secondaryButton}>
+              ادامه بدون مربی
+            </button>
           </div>
         </div>
       )}
 
-      {/* Bottom Folio Marking */}
-      <div className="flex items-center justify-between pt-2 border-t border-[#aa936d]/25 text-xs text-[#7d6542] font-garamond">
-        <span>صحیفه {moduleIndex * 2 + 1}</span>
-        {!isDoublePage && (
-          <button
-            onClick={() => triggerPageTurn(() => setMobileLeaf(1), 'forward')}
-            className="flex items-center gap-1 text-xs font-bold text-[#694e24] hover:text-[#22180f] active:scale-[0.96] transition-[transform,color] duration-150 ease-out"
-          >
-            <span>ورق زدن به صفحه تحریر</span>
-            <ArrowLeft className="w-3.5 h-3.5" />
-          </button>
-        )}
-      </div>
-    </div>
-  );
-
-  // =========================================================================
-  // LEFT PAGE CONTENT (Inscribed Diary & Living Scribe Dialogue - No Dialog Box)
-  // =========================================================================
-  const renderLeftPage = () => (
-    <div className="w-full h-full flex flex-col justify-between select-text p-6 sm:p-9 relative">
-      {/* Top Header of Inscription Page */}
-      <div>
-        <div className="flex items-center justify-between border-b border-[#aa936d]/30 pb-2 mb-3">
-          <span className="font-garamond text-xs tracking-[0.15em] text-[#785b30] font-bold">
-            {book.titleFa}
-          </span>
-          <span className="font-garamond text-xs text-[#846b4b] italic">
-            صحیفهٔ تحریر و تأمل
-          </span>
-        </div>
-
-        {/* The Living Book Inquires: Inscribed directly in iron-gall ink */}
-        <div className="mb-3">
-          <h3 className="font-garamond text-base sm:text-lg font-bold text-[#1c2430] leading-snug">
-            <LivingInkText
-              key={`question-${book.id}-${moduleIndex}`}
-              text={effectivePrompt.question}
-              speedMs={20}
-              inkColor="#1c2430"
-            />
-          </h3>
-        </div>
-
-        {/* Quick Inspiration Sparks (appear like faint pencil notes) */}
-        {!coachingResult && (
-          <div className="mb-4">
-            <div className="flex flex-wrap gap-1.5">
-              {reflectionSparks.map((spark, idx) => (
-                <button
-                  key={idx}
-                  type="button"
-                  onClick={() => handleSparkClick(spark)}
-                  className="px-2.5 py-1 rounded-full bg-[#eee4d0]/80 hover:bg-[#e4d7bf] active:scale-[0.96] border border-[#d5c3aa] text-[#694e24] hover:text-[#22180f] font-garamond text-xs flex items-center gap-1 transition-[transform,background-color] duration-150 ease-out shadow-2xs"
-                >
-                  <span className="material-symbols-outlined text-[11px]">draw</span>
-                  <span>{spark}</span>
-                </button>
-              ))}
-            </div>
+      {isComplete ? (
+        <div className="mt-8">
+          <div className="mb-8 rounded-xl border-2 border-[#c9a45c] bg-[#fbf8f0] p-4">
+            <p className="mb-1 text-xs font-bold text-[#5c4013]">آنچه در این فصل به آن رسیدیم</p>
+            <p className="text-[15px] font-semibold leading-8 text-[#1f1911]">
+              {record?.offline || !record?.summary
+                ? 'پاسخ شما ذخیره شد. این فصل بدون بازخورد مربی بسته شد.'
+                : record.summary}
+            </p>
           </div>
-        )}
-
-        {/* Ruled Parchment Notebook Lines (User writes directly on the paper) */}
-        <form onSubmit={handleSubmitInscription} className="space-y-3">
-          <div className="relative w-full rounded-lg bg-[#eee4d0]/30 border border-[#d5c3aa]/70 p-3 shadow-inner">
+          <button type="button" onClick={handleNext} className={primaryButton}>
+            <span>{isLastModule ? 'دیدن برنامهٔ نهایی' : `رفتن به فصل ${fa(moduleIndex + 2)}`}</span>
+            {isLastModule ? <Check className="h-4 w-4" /> : <ArrowLeft className="h-4 w-4" />}
+          </button>
+        </div>
+      ) : (
+        !coachUnavailable && (
+          <form onSubmit={handleSend} className="mt-6">
+            <label htmlFor="coach-reply" className="sr-only">پاسخ شما به مربی</label>
             <textarea
+              id="coach-reply"
               ref={textareaRef}
-              rows={coachingResult ? 2 : 4}
+              rows={3}
               value={userInput}
-              disabled={isLoading || Boolean(coachingResult)}
+              disabled={isLoading}
               onChange={(e) => setUserInput(e.target.value)}
-              placeholder={effectivePrompt.placeholder}
-              className="w-full bg-transparent border-0 p-0 text-[#1c2430] font-vazir text-xs sm:text-sm leading-relaxed outline-none resize-none placeholder:text-[#9d7d49]/70 disabled:opacity-85"
-              style={{
-                backgroundImage: 'repeating-linear-gradient(transparent, transparent 27px, rgba(170, 147, 109, 0.25) 27px, rgba(170, 147, 109, 0.25) 28px)',
-                lineHeight: '28px',
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) handleSend();
               }}
+              placeholder={hasReplied ? 'پاسخ خود را بنویسید…' : prompt.placeholder}
+              className="w-full resize-y rounded-xl border border-[#d5c3aa] bg-[#fbf8f0] p-4 text-base leading-8 text-[#1c2430] outline-none placeholder:text-[#9d7d49]/70 focus:border-[#c9a45c] focus:ring-2 focus:ring-[#c9a45c]/50 disabled:opacity-70"
             />
 
-            {/* Inline Action Tools on the Page */}
-            {!coachingResult && (
-              <div className="flex items-center justify-between pt-2 border-t border-[#d5c3aa]/40">
-                <button
-                  type="button"
-                  onClick={toggleListening}
-                  className={`p-1.5 rounded-full border active:scale-[0.96] transition-transform duration-150 ease-out ${
-                    isListening
-                      ? 'bg-rose-900 text-rose-100 border-rose-600 animate-pulse'
-                      : 'bg-[#fcfaf3] border-[#d5c3aa] text-[#785b30] hover:text-[#22180f]'
-                  }`}
-                  title={isListening ? 'توقف ضبط' : 'نگارش با قلم صوتی'}
-                >
-                  {isListening ? <MicOff className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
-                </button>
-
-                <button
-                  type="submit"
-                  disabled={!userInput.trim() || isLoading}
-                  className="px-4 py-1.5 rounded-full bg-[#20140c] text-[#f2ca50] font-garamond font-bold text-xs flex items-center gap-1.5 shadow-md hover:bg-[#342014] active:scale-[0.96] transition-[transform,background-color] duration-150 ease-out disabled:opacity-40"
-                >
-                  {isLoading ? (
-                    <>
-                      <span className="material-symbols-outlined text-[14px] animate-spin">progress_activity</span>
-                      <span>نفوذ جوهر در الیاف کاغذ...</span>
-                    </>
-                  ) : (
-                    <>
-                      <Feather className="w-3.5 h-3.5" />
-                      <span>ثبت بر صفحه</span>
-                    </>
-                  )}
-                </button>
+            {!hasReplied && !isLoading && (
+              <div className="mt-3">
+                <p className="mb-2 text-xs font-bold text-[#785b30]">نمی‌دانید از کجا شروع کنید؟ یکی را انتخاب کنید:</p>
+                <div className="flex flex-wrap gap-2">
+                  {reflectionSparks.map((spark) => (
+                    <button
+                      key={spark}
+                      type="button"
+                      onClick={() => handleSparkClick(spark)}
+                      className="rounded-full border border-[#d5c3aa] bg-[#eee4d0]/80 px-3 py-1.5 text-xs text-[#694e24] transition-colors duration-150 hover:bg-[#e4d7bf] hover:text-[#22180f]"
+                    >
+                      {spark}
+                    </button>
+                  ))}
+                </div>
               </div>
             )}
-          </div>
 
-          {speechError && (
-            <p className="text-[11px] text-rose-700 font-sans">{speechError}</p>
-          )}
-        </form>
-
-        {/* Scholar Living Ink Annotation (bleeds naturally into paper) */}
-        {coachingResult && (
-          <div className="mt-3 pt-2.5 border-t border-[#aa936d]/40 animate-in fade-in duration-500">
-            <div className="bg-[#eee4d0]/60 border-r-3 border-[#785b30] pr-3 py-2 rounded-l-md font-vazir text-xs sm:text-sm text-[#162744] leading-relaxed mb-1.5">
-              <LivingInkText
-                text={coachingResult.coaching_response}
-                speedMs={20}
-                inkColor="#162744"
-              />
-            </div>
-
-            {coachingResult.next_question && (
-              <p className="font-garamond text-xs text-[#5c4738] italic pr-2 mt-1 font-semibold">
-                « {coachingResult.next_question} »
-              </p>
+            {speechError && (
+              <p role="alert" className="mt-3 text-sm text-rose-800">{speechError}</p>
             )}
-          </div>
-        )}
-      </div>
 
-      {/* Bottom Navigation of Left Page */}
-      <div className="flex items-center justify-between pt-2 border-t border-[#aa936d]/25 text-xs text-[#7d6542] font-garamond">
-        <span>صحیفه {moduleIndex * 2 + 2}</span>
-
-        {coachingResult ? (
-          isLastModule ? (
-            <button
-              onClick={() => triggerPageTurn(onShowBlueprint, 'forward')}
-              className="flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-[#8c2a1e] text-[#ffe088] font-bold text-xs shadow-md hover:bg-[#a63325] active:scale-[0.96] transition-[transform,background-color] duration-150 ease-out"
-            >
-              <span>ورق زدن به طومار زرین بلوپرینت</span>
-              <CheckCircle2 className="w-4 h-4" />
-            </button>
-          ) : (
-            <button
-              onClick={() => triggerPageTurn(onGoToNextModule, 'forward')}
-              className="flex items-center gap-1 px-3.5 py-1.5 rounded-full bg-[#20140c] text-[#f2ca50] font-bold text-xs shadow-md hover:bg-[#342014] active:scale-[0.96] transition-[transform,background-color] duration-150 ease-out"
-            >
-              <span>ورق زدن به فصل بعد</span>
-              <ArrowLeft className="w-3.5 h-3.5" />
-            </button>
-          )
-        ) : !isDoublePage ? (
-          <button
-            onClick={() => triggerPageTurn(() => setMobileLeaf(0), 'backward')}
-            className="flex items-center gap-1 text-xs font-bold text-[#694e24] hover:text-[#22180f] active:scale-[0.96] transition-[transform,color] duration-150 ease-out"
-          >
-            <ArrowRight className="w-3.5 h-3.5" />
-            <span>برگ قبلی درس</span>
-          </button>
-        ) : null}
-      </div>
-    </div>
+            <div className="mt-4 flex flex-wrap items-center gap-3">
+              <button type="submit" disabled={!userInput.trim() || isLoading} className={primaryButton}>
+                فرستادن
+              </button>
+              <button
+                type="button"
+                onClick={toggleListening}
+                disabled={isLoading}
+                className={twMerge(
+                  secondaryButton,
+                  'border border-[#d5c3aa]',
+                  isListening && 'animate-pulse border-rose-600 bg-rose-900 text-rose-100 hover:bg-rose-800 hover:text-rose-50'
+                )}
+              >
+                {isListening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+                <span>{isListening ? 'توقف ضبط' : 'گفتن با صدا'}</span>
+              </button>
+              <button type="button" onClick={() => goToPhase('explain')} className={`${secondaryButton} ms-auto`}>
+                بازگشت به توضیح
+              </button>
+            </div>
+          </form>
+        )
+      )}
+      <div ref={threadEndRef} />
+    </>
   );
 
   return (
-    <div className="h-[100dvh] w-full overflow-hidden flex flex-col items-center justify-center relative bg-[#0e1013] select-none p-2 sm:p-5">
-      {/* Warm Ambient Candlelight & Mahogany Desk Halo */}
-      <div className="pointer-events-none absolute -top-16 left-1/2 -translate-x-1/2 w-96 h-80 rounded-full bg-primary/10 blur-[100px]" />
-      <div className="pointer-events-none absolute bottom-0 right-0 w-80 h-80 rounded-full bg-[#574236]/15 blur-[100px]" />
-
-      {/* Discreet Silk Bookmark Ribbon to Close Book (at top corner outside the page) */}
-      <div className="absolute top-0 right-6 z-40 flex items-center gap-3">
-        {/* Subtle Audio Mute/Unmute toggle */}
-        <button
-          onClick={onToggleAudioMute}
-          className="mt-2 p-2 rounded-full bg-[#1e2023]/80 backdrop-blur-md text-[#d5c3aa] hover:text-[#f2ca50] border border-[#4d4635]/40 transition-colors shadow-md"
-          title={isAudioMuted ? 'فعال‌سازی خوانش صوتی' : 'بی‌صدا کردن خوانش'}
-        >
-          <Volume2 className={`w-4 h-4 ${isAudioMuted ? 'opacity-40' : 'text-primary'}`} />
-        </button>
-
-        {/* Hanging Bookmark Ribbon */}
-        <button
-          onClick={onCloseBook}
-          className="group relative flex flex-col items-center pt-0 transition-transform active:translate-y-1"
-          title="بستن کتاب و بازگشت به قفسه کتابخانه"
-        >
-          <div className="w-6 h-12 sm:h-14 bg-[#93000a] text-white rounded-b-sm shadow-[0_4px_12px_rgba(0,0,0,0.8)] flex flex-col justify-between items-center pb-1 border-x border-[#ffdad6]/20">
-            <Bookmark className="w-3.5 h-3.5 text-[#ffe088] mt-1" />
-            <div className="w-1.5 h-1.5 rounded-full bg-[#ffe088]" />
-          </div>
-          <span className="font-garamond text-[10px] text-[#dec1b1] group-hover:text-primary mt-1 font-bold">
-            بستن کتاب
-          </span>
-        </button>
-      </div>
-
-      {/* ========================================================================= */}
-      {/* THE PHYSICAL NON-SCROLLABLE CODEX (Double-Page vs Single-Page)             */}
-      {/* ========================================================================= */}
-      <div
-        className={`relative preserve-3d transition-all duration-300 ${
-          isDoublePage
-            ? 'w-full max-w-5xl h-[88vh] max-h-[720px] flex shadow-[0_30px_70px_rgba(0,0,0,0.85),0_0_90px_rgba(25,16,10,0.5)] rounded-2xl overflow-hidden border border-[#523e2b]/60'
-            : 'w-full max-w-md h-[92vh] flex shadow-2xl rounded-xl overflow-hidden border border-[#523e2b]/60'
-        }`}
-        style={{ perspective: '1200px' }}
-      >
-        {isDoublePage ? (
-          <>
-            {/* RIGHT PAGE (In RTL: Leaf A - Classical Chapter Lesson) */}
-            <div
-              className={`w-1/2 h-full bg-[#f4eee0] relative overflow-hidden rounded-r-xl border-r border-[#d5c3aa] transition-transform ${
-                isTurningPage && turnDirection === 'backward' ? 'page-turn-curl-right' : ''
-              }`}
-            >
-              {/* Paper Tooth Texture */}
-              <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(#d5c3aa_1px,transparent_1px)] [background-size:14px_14px] opacity-40 mix-blend-multiply" />
-              {/* Spine Gutter Shadow (Left edge of Right Page) */}
-              <div className="pointer-events-none absolute left-0 top-0 bottom-0 w-8 bg-gradient-to-r from-[#20140c]/25 via-[#20140c]/10 to-transparent z-10" />
-              {/* Outer Deckle Shadow */}
-              <div className="pointer-events-none absolute right-0 top-0 bottom-0 w-4 bg-gradient-to-l from-[#20140c]/15 to-transparent z-10" />
-              {isTurningPage && turnDirection === 'backward' && (
-                <div className="page-curl-shadow-overlay-right" />
-              )}
-              {renderRightPage()}
-            </div>
-
-            {/* CENTER SPINE CREASE (Binding Valley) */}
-            <div className="w-6 h-full bg-gradient-to-r from-[#20140c]/20 via-[#120a05]/45 to-[#20140c]/20 absolute left-1/2 -translate-x-1/2 z-20 pointer-events-none" />
-
-            {/* LEFT PAGE (In RTL: Leaf B - Inscription & Living Scholar Commentary) */}
-            <div
-              className={`w-1/2 h-full bg-[#f4eee0] relative overflow-hidden rounded-l-xl border-l border-[#d5c3aa] transition-transform ${
-                isTurningPage && turnDirection === 'forward' ? 'page-turn-curl-left' : ''
-              }`}
-            >
-              {/* Paper Tooth Texture */}
-              <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(#d5c3aa_1px,transparent_1px)] [background-size:14px_14px] opacity-40 mix-blend-multiply" />
-              {/* Spine Gutter Shadow (Right edge of Left Page) */}
-              <div className="pointer-events-none absolute right-0 top-0 bottom-0 w-8 bg-gradient-to-l from-[#20140c]/25 via-[#20140c]/10 to-transparent z-10" />
-              {/* Outer Deckle Shadow */}
-              <div className="pointer-events-none absolute left-0 top-0 bottom-0 w-4 bg-gradient-to-r from-[#20140c]/15 to-transparent z-10" />
-              {isTurningPage && turnDirection === 'forward' && (
-                <div className="page-curl-shadow-overlay-left" />
-              )}
-              {renderLeftPage()}
-            </div>
-          </>
-        ) : (
-          /* SINGLE PAGE (Mobile / Vertical View) */
-          <div
-            className={`w-full h-full bg-[#f4eee0] relative overflow-hidden rounded-xl border border-[#d5c3aa] transition-transform ${
-              isTurningPage
-                ? turnDirection === 'forward'
-                  ? 'page-turn-curl-left'
-                  : 'page-turn-curl-right'
-                : ''
-            }`}
+    <div className="flex h-[100dvh] w-full flex-col bg-[#0e1013] font-vazir">
+      {/* Top bar: where am I, how far along, how to leave */}
+      <header className="shrink-0 border-b border-white/5 bg-[#0e1013]">
+        <div className="mx-auto flex h-14 max-w-2xl items-center gap-3 px-4">
+          <button
+            type="button"
+            onClick={onCloseBook}
+            aria-label="بستن کتاب و بازگشت به قفسه"
+            title="بستن کتاب"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[#d5c3aa] transition-colors hover:bg-white/5 hover:text-[#f2ca50]"
           >
-            {/* Paper Tooth Texture */}
-            <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(#d5c3aa_1px,transparent_1px)] [background-size:14px_14px] opacity-40 mix-blend-multiply" />
-            {/* Right Spine Gutter */}
-            <div className="pointer-events-none absolute right-0 top-0 bottom-0 w-7 bg-gradient-to-l from-[#20140c]/20 via-[#20140c]/10 to-transparent z-10" />
-            {/* Left Edge Shadow */}
-            <div className="pointer-events-none absolute left-0 top-0 bottom-0 w-4 bg-gradient-to-r from-[#20140c]/12 to-transparent z-10" />
-            {isTurningPage && (
-              <div
-                className={
-                  turnDirection === 'forward'
-                    ? 'page-curl-shadow-overlay-left'
-                    : 'page-curl-shadow-overlay-right'
-                }
-              />
-            )}
-            {mobileLeaf === 0 ? renderRightPage() : renderLeftPage()}
+            <X className="h-5 w-5" />
+          </button>
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-sm font-bold text-[#f4eee0]">{book.titleFa}</p>
+            <p className="text-xs text-[#d5c3aa]/70">
+              فصل {fa(moduleIndex + 1)} از {fa(totalModules)}
+            </p>
           </div>
-        )}
+          <button
+            type="button"
+            onClick={onRestartBook}
+            disabled={isLoading}
+            aria-label="شروع دوبارهٔ کتاب"
+            title="شروع دوبارهٔ کتاب"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[#d5c3aa] transition-colors hover:bg-white/5 hover:text-[#f2ca50] disabled:opacity-40"
+          >
+            <RotateCcw className="h-5 w-5" />
+          </button>
+          <button
+            type="button"
+            onClick={handleToggleAudio}
+            aria-label={isAudioMuted ? 'خواندن متن با صدا' : 'قطع صدا'}
+            aria-pressed={!isAudioMuted}
+            title={isAudioMuted ? 'خواندن متن با صدا' : 'قطع صدا'}
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[#d5c3aa] transition-colors hover:bg-white/5 hover:text-[#f2ca50]"
+          >
+            {isAudioMuted ? <VolumeX className="h-5 w-5" /> : <Volume2 className="h-5 w-5 text-[#f2ca50]" />}
+          </button>
+        </div>
+        <div className="mx-auto flex max-w-2xl gap-1 px-4 pb-3" aria-hidden="true">
+          {book.modules.map((m, idx) => (
+            <span
+              key={m.id}
+              className={`h-1 flex-1 rounded-full ${
+                idx === moduleIndex ? 'bg-[#f2ca50]' : idx < moduleIndex ? 'bg-[#f2ca50]/50' : 'bg-white/10'
+              }`}
+            />
+          ))}
+        </div>
+      </header>
+
+      <div ref={scrollRef} className="flex-1 overflow-y-auto">
+        <div className="mx-auto max-w-2xl px-4 py-6 sm:py-10">
+          <article className="rounded-2xl border border-[#523e2b]/40 bg-[#f4eee0] px-5 py-7 text-[#22180f] shadow-[0_20px_50px_rgba(0,0,0,0.6)] sm:px-10 sm:py-10">
+            {/* Chapter steps: model, explanation, talk with the coach, summary */}
+            <ol className="mb-8 flex items-center gap-2 text-xs">
+              {STEPS.map((label, idx) => {
+                const isCurrent = idx === activeStep;
+                const isPast = idx < activeStep;
+                const target = STEP_PHASES[idx];
+                return (
+                  <li key={label} className="flex flex-1 items-center gap-2 last:flex-none">
+                    <button
+                      type="button"
+                      onClick={() => target && goToPhase(target)}
+                      disabled={!target || isCurrent || isLoading}
+                      aria-current={isCurrent ? 'step' : undefined}
+                      aria-label={label}
+                      className={`flex items-center gap-1.5 whitespace-nowrap rounded-full py-1 font-bold transition-colors disabled:cursor-default ${
+                        isCurrent ? 'text-[#22180f]' : isPast ? 'text-[#785b30] hover:text-[#22180f]' : 'text-[#a8977c]'
+                      }`}
+                    >
+                      <span
+                        className={`flex h-6 w-6 items-center justify-center rounded-full ${
+                          isCurrent ? 'bg-[#20140c] text-[#f2ca50]' : isPast ? 'bg-[#d4af37]/35 text-[#3c2f00]' : 'border border-[#d5c3aa]'
+                        }`}
+                      >
+                        {isPast ? <Check className="h-3.5 w-3.5" /> : fa(idx + 1)}
+                      </span>
+                      <span className={isCurrent ? '' : 'hidden sm:inline'}>{label}</span>
+                    </button>
+                    {idx < STEPS.length - 1 && <span className="h-px min-w-2 flex-1 bg-[#d5c3aa]" />}
+                  </li>
+                );
+              })}
+            </ol>
+
+            {phase === 'read' ? renderRead() : phase === 'explain' ? renderExplain() : renderCoach()}
+          </article>
+        </div>
       </div>
     </div>
   );

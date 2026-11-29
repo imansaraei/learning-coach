@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { BOOKS_CURRICULUM } from './data/booksCurriculum';
-import { BookCurriculum, DynamicCoachingResult } from './types/curriculum';
+import { BookCurriculum } from './types/curriculum';
 import { User } from './types/auth';
 import { authService } from './services/authService';
 import { Header } from './components/Header';
@@ -18,6 +18,7 @@ export const App: React.FC = () => {
 
   const [currentBook, setCurrentBook] = useState<BookCurriculum | null>(null);
   const [currentModuleIndex, setCurrentModuleIndex] = useState<number>(0);
+  const [readerKey, setReaderKey] = useState<number>(0);
   const [viewMode, setViewMode] = useState<'catalog' | 'module' | 'blueprint'>('catalog');
   const [isStateDrawerOpen, setIsStateDrawerOpen] = useState<boolean>(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState<boolean>(false);
@@ -86,27 +87,12 @@ export const App: React.FC = () => {
     setViewMode('catalog');
   };
 
-  const handleCompleteModuleTurn = (result: DynamicCoachingResult) => {
+  const handleUpdateBookState = (update: (state: Record<string, any>) => Record<string, any>) => {
     if (!currentBook) return;
-
-    setSavedStates((prev) => {
-      const bookState = prev[currentBook.id] || currentBook.initialUserState;
-      const existingAuthored = bookState.authoredModules || {};
-      const nextIdx = currentModuleIndex + 1;
-      const updatedAuthored = result.generated_next_module
-        ? { ...existingAuthored, [nextIdx]: result.generated_next_module }
-        : existingAuthored;
-
-      return {
-        ...prev,
-        [currentBook.id]: {
-          ...bookState,
-          ...result.updated_user_state,
-          authoredModules: updatedAuthored,
-          status: result.is_final_blueprint ? 'completed_blueprint' : 'in_progress'
-        }
-      };
-    });
+    setSavedStates((prev) => ({
+      ...prev,
+      [currentBook.id]: update(prev[currentBook.id] || currentBook.initialUserState)
+    }));
   };
 
   const handleGoToNextModule = () => {
@@ -122,18 +108,24 @@ export const App: React.FC = () => {
     setViewMode('blueprint');
   };
 
-  const handleRestartBook = () => {
-    if (!currentBook) return;
+  // Asks first, then deletes the book's saved answers and conversations. Returns true if reset.
+  const resetBook = (bookId: string): boolean => {
+    const confirmed = window.confirm(
+      'همهٔ پاسخ‌ها و گفتگوهای این کتاب پاک می‌شود و کتاب از فصل ۱ شروع می‌شود. این کار برگشت‌پذیر نیست. ادامه می‌دهید؟'
+    );
+    if (!confirmed) return false;
     setSavedStates((prev) => {
-      return {
-        ...prev,
-        [currentBook.id]: {
-          ...currentBook.initialUserState,
-          authoredModules: {}
-        }
-      };
+      const next = { ...prev };
+      delete next[bookId];
+      return next;
     });
+    return true;
+  };
+
+  const handleRestartBook = () => {
+    if (!currentBook || !resetBook(currentBook.id)) return;
     setCurrentModuleIndex(0);
+    setReaderKey((k) => k + 1); // remount the reader so it starts fresh even on chapter 1
     setViewMode('module');
   };
 
@@ -161,7 +153,7 @@ export const App: React.FC = () => {
   }
 
   return (
-    <div className="min-h-screen bg-surface text-on-surface flex flex-col font-vazir selection:bg-primary selection:text-on-primary transition-all duration-700 relative overflow-hidden">
+    <div className="min-h-screen bg-surface text-on-surface flex flex-col font-vazir selection:bg-primary selection:text-on-primary transition-all duration-700 relative overflow-hidden print:overflow-visible">
       {/* Background Ambient Candlelight Orbs */}
       {isCandlelit && (
         <div className="fixed inset-0 pointer-events-none z-0 overflow-hidden w-full h-full">
@@ -194,11 +186,12 @@ export const App: React.FC = () => {
       )}
 
       {/* Main View Area */}
-      <main className={`relative z-10 flex-1 ${viewMode === 'catalog' ? 'pb-16' : 'overflow-hidden'}`}>
+      <main className={`relative z-10 flex-1 ${viewMode === 'catalog' ? 'pb-16' : 'overflow-hidden print:overflow-visible'}`}>
         {viewMode === 'catalog' && (
           <BookSelector
             books={BOOKS_CURRICULUM}
             onSelectBook={handleSelectBook}
+            onResetBook={(book) => resetBook(book.id)}
             savedStates={savedStates}
             isCandlelit={isCandlelit}
             onToggleCandlelight={() => setIsCandlelit((prev) => !prev)}
@@ -207,14 +200,15 @@ export const App: React.FC = () => {
 
         {viewMode === 'module' && currentBook && (
           <ModuleReader
+            key={readerKey}
             book={currentBook}
             moduleIndex={currentModuleIndex}
             userState={activeUserState}
-            authoredModules={activeUserState.authoredModules || {}}
-            onCompleteModuleTurn={handleCompleteModuleTurn}
+            onUpdateBookState={handleUpdateBookState}
             onGoToNextModule={handleGoToNextModule}
             onShowBlueprint={handleShowBlueprint}
             onCloseBook={handleBackToBooks}
+            onRestartBook={handleRestartBook}
             isAudioMuted={isAudioMuted}
             onToggleAudioMute={() => setIsAudioMuted((prev) => !prev)}
           />
