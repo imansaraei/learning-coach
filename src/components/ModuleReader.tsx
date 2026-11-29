@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { BookCurriculum, ModuleData } from '../types/curriculum';
 import { speechService } from '../services/speechService';
-import { askCoach } from '../services/geminiService';
-import { ChatTurn } from '../services/coachPrompt';
+import { askCoach, getStoredApiKey, CoachError } from '../services/geminiService';
+import { ChatTurn, CoachFailure } from '../services/coachPrompt';
 import { playPageTurnSound } from '../services/soundService';
 import { LivingInkText } from './LivingInkText';
 import { twMerge } from 'tailwind-merge';
@@ -17,6 +17,7 @@ interface ModuleReaderProps {
   onShowBlueprint: () => void;
   onCloseBook: () => void;
   onRestartBook: () => void;
+  onOpenSettings: () => void;
   isAudioMuted: boolean;
   onToggleAudioMute: () => void;
 }
@@ -36,6 +37,13 @@ const STEPS = ['مدل', 'توضیح', 'گفتگو', 'جمع‌بندی'];
 const STEP_PHASES: (Phase | null)[] = ['read', 'explain', 'coach', null];
 
 const fa = (n: number) => n.toLocaleString('fa-IR');
+
+const COACH_ERROR_TEXT: Record<CoachFailure, string> = {
+  no_key: 'مربی با کلید Gemini خود شما کار می‌کند و هنوز کلیدی وارد نکرده‌اید. پاسخ شما ذخیره شده است. کلیدتان را اضافه کنید و دوباره امتحان کنید.',
+  invalid_key: 'کلید Gemini شما کار نمی‌کند. پاسخ شما ذخیره شده است. کلید را در تنظیمات بررسی کنید و دوباره امتحان کنید.',
+  quota: 'سهمیهٔ امروز کلید Gemini شما تمام شده است. پاسخ شما ذخیره شده است. بعداً دوباره امتحان کنید یا بدون بازخورد مربی ادامه دهید.',
+  unavailable: 'الان به مربی دسترسی نداریم. پاسخ شما ذخیره شده است. دوباره امتحان کنید یا بدون بازخورد مربی ادامه دهید.'
+};
 
 // Pre-crafted reflection sparks tailored for each book
 const getPreCraftedSparks = (bookId: string, moduleIdx: number): string[] => {
@@ -94,6 +102,7 @@ export const ModuleReader: React.FC<ModuleReaderProps> = ({
   onShowBlueprint,
   onCloseBook,
   onRestartBook,
+  onOpenSettings,
   isAudioMuted,
   onToggleAudioMute,
 }) => {
@@ -116,11 +125,12 @@ export const ModuleReader: React.FC<ModuleReaderProps> = ({
   const [isListening, setIsListening] = useState<boolean>(false);
   const [stopListeningFn, setStopListeningFn] = useState<(() => void) | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(false);
-  const [coachUnavailable, setCoachUnavailable] = useState<boolean>(false);
+  const [coachError, setCoachError] = useState<CoachFailure | null>(null);
   const [speechError, setSpeechError] = useState<string | null>(null);
   const [freshFrom, setFreshFrom] = useState<number>(Infinity); // coach turns at or after this index type themselves out
 
   const reflectionSparks = getPreCraftedSparks(book.id, moduleIndex);
+  const hasApiKey = Boolean(getStoredApiKey());
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const threadEndRef = useRef<HTMLDivElement>(null);
@@ -133,7 +143,7 @@ export const ModuleReader: React.FC<ModuleReaderProps> = ({
 
   useEffect(() => {
     setUserInput('');
-    setCoachUnavailable(false);
+    setCoachError(null);
     setFreshFrom(Infinity);
     goToPhase('read');
     speechService.stop();
@@ -150,7 +160,7 @@ export const ModuleReader: React.FC<ModuleReaderProps> = ({
     if (phase === 'coach' && hasReplied) {
       threadEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
     }
-  }, [conversation.length, isLoading, isComplete, coachUnavailable, phase]);
+  }, [conversation.length, isLoading, isComplete, coachError, phase]);
 
   const saveChapter = (patch: Partial<ChapterRecord>, extra: Record<string, any> = {}) => {
     onUpdateBookState((state) => {
@@ -199,7 +209,7 @@ export const ModuleReader: React.FC<ModuleReaderProps> = ({
   // Ask the coach to answer the conversation as it stands (last turn is the reader's).
   const runCoachTurn = async (conv: ChatTurn[]) => {
     setIsLoading(true);
-    setCoachUnavailable(false);
+    setCoachError(null);
     const earlierSummaries = book.modules
       .slice(0, moduleIndex)
       .map((_, i) => chapters[i]?.summary)
@@ -244,7 +254,7 @@ export const ModuleReader: React.FC<ModuleReaderProps> = ({
       if (!isAudioMuted) speechService.speak([reply.reply, reply.question].filter(Boolean).join(' '));
     } catch (err) {
       console.error('Coach turn failed:', err);
-      setCoachUnavailable(true);
+      setCoachError(err instanceof CoachError ? err.reason : 'unavailable');
     } finally {
       setIsLoading(false);
     }
@@ -274,7 +284,7 @@ export const ModuleReader: React.FC<ModuleReaderProps> = ({
         status: isLastModule ? 'completed_blueprint' : 'in_progress'
       }
     );
-    setCoachUnavailable(false);
+    setCoachError(null);
   };
 
   const handleNext = () => {
@@ -419,13 +429,20 @@ export const ModuleReader: React.FC<ModuleReaderProps> = ({
         )}
       </ol>
 
-      {coachUnavailable && (
+      {coachError && (
         <div role="alert" className="mt-6 rounded-xl border border-rose-300 bg-rose-50 p-4">
-          <p className="mb-3 text-sm leading-7 text-rose-900">
-            الان به مربی دسترسی نداریم. پاسخ شما ذخیره شده است. دوباره امتحان کنید یا بدون بازخورد مربی ادامه دهید.
-          </p>
+          <p className="mb-3 text-sm leading-7 text-rose-900">{COACH_ERROR_TEXT[coachError]}</p>
           <div className="flex flex-wrap gap-2">
-            <button type="button" onClick={() => runCoachTurn(conversation)} className={primaryButton}>
+            {coachError === 'no_key' || coachError === 'invalid_key' ? (
+              <button type="button" onClick={onOpenSettings} className={primaryButton}>
+                {coachError === 'no_key' ? 'افزودن کلید Gemini' : 'بررسی کلید Gemini'}
+              </button>
+            ) : null}
+            <button
+              type="button"
+              onClick={() => runCoachTurn(conversation)}
+              className={coachError === 'no_key' || coachError === 'invalid_key' ? secondaryButton : primaryButton}
+            >
               <RotateCw className="h-4 w-4" />
               <span>دوباره امتحان کنید</span>
             </button>
@@ -452,8 +469,18 @@ export const ModuleReader: React.FC<ModuleReaderProps> = ({
           </button>
         </div>
       ) : (
-        !coachUnavailable && (
+        !coachError && (
           <form onSubmit={handleSend} className="mt-6">
+            {!hasApiKey && (
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#c9a45c] bg-[#fbf3df] p-4">
+                <p className="min-w-0 flex-1 text-sm leading-7 text-[#4f3c21]">
+                  مربی با کلید Gemini خود شما کار می‌کند. برای گفتگو، اول کلیدتان را در تنظیمات وارد کنید.
+                </p>
+                <button type="button" onClick={onOpenSettings} className={`${primaryButton} py-2`}>
+                  افزودن کلید Gemini
+                </button>
+              </div>
+            )}
             <label htmlFor="coach-reply" className="sr-only">پاسخ شما به مربی</label>
             <textarea
               id="coach-reply"

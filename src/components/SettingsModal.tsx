@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { X, Check, Sparkles, ExternalLink, ShieldCheck, Feather } from 'lucide-react';
 import { getStoredApiKey, saveApiKey } from '../services/geminiService';
 
@@ -10,6 +10,11 @@ interface SettingsModalProps {
 export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose }) => {
   const [apiKey, setApiKey] = useState<string>(getStoredApiKey());
   const [savedSuccess, setSavedSuccess] = useState<boolean>(false);
+
+  // Keys are saved per account, so load the signed-in reader's key each time the dialog opens.
+  useEffect(() => {
+    if (isOpen) setApiKey(getStoredApiKey());
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
@@ -34,10 +39,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
             </div>
             <div>
               <h3 className="text-base font-garamond font-bold text-on-surface">
-                تنظیمات هوش مصنوعی و کلید API
+                کلید Gemini شما
               </h3>
               <p className="font-sans text-xs text-secondary">
-                پیکربندی هوش مصنوعی و ردیابی هزینه صفر
+                مربی با کلید خود شما کار می‌کند
               </p>
             </div>
           </div>
@@ -54,14 +59,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
         <div className="bg-surface-container-lowest/80 border border-outline-variant/40 rounded-2xl p-4 text-xs space-y-2 mb-5 font-vazir">
           <div className="flex items-center gap-1.5 text-primary font-bold text-sm font-garamond">
             <Sparkles className="w-4 h-4" />
-            <span>طرح رایگان Google AI Studio (هزینه کاملاً $0.00)</span>
+            <span>کلید رایگان از Google AI Studio</span>
           </div>
           <p className="text-on-surface-variant leading-relaxed text-xs">
-            طرح رایگان گوگل روزانه <strong>۱۵۰۰ درخواست رایگان</strong> در اختیارتان می‌گذارد که برای ۳۰۰ جلسه کامل کافیست. اسکیما خروجی ساختاریافته بدون خطای توکن تولید می‌شود.
+            برای گفتگو با مربی، هر کاربر کلید Gemini خودش را وارد می‌کند. طرح رایگان گوگل تعداد درخواست روزانهٔ محدودی دارد و هر فصل حدود ۲ تا ۳ درخواست است. اگر سهمیه تمام شود، فردا دوباره باز می‌شود.
           </p>
           <div className="flex items-center gap-2 pt-1 text-xs text-primary">
             <ShieldCheck className="w-4 h-4" />
-            <span>حتی بدون کلید، موتور هوشمند محلی به صورت ۱۰۰٪ رایگان فعال است.</span>
+            <span>بدون کلید هم می‌توانید کتاب را بخوانید و پاسخ‌هایتان ذخیره می‌شود، اما مربی جواب نمی‌دهد.</span>
           </div>
         </div>
 
@@ -69,7 +74,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
         <form onSubmit={handleSave} className="space-y-4 font-sans">
           <div>
             <label className="block text-xs font-bold text-on-surface mb-1.5 font-vazir">
-              کلید Google Gemini API (اختیاری):
+              کلید Google Gemini API شما:
             </label>
             <input
               type="password"
@@ -79,7 +84,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
               className="w-full bg-surface-container-lowest border border-outline-variant focus:border-primary focus:ring-1 focus:ring-primary rounded-xl px-3.5 py-2.5 text-xs text-on-surface placeholder:text-outline focus:outline-none font-mono dir-ltr text-left"
             />
             <div className="flex items-center justify-between mt-2 text-[11px] text-outline">
-              <span>کلید فقط در مرورگر شما ذخیره می‌شود.</span>
+              <span>کلید فقط در همین مرورگر و برای حساب شما ذخیره می‌شود.</span>
               <a
                 href="https://aistudio.google.com/app/apikey"
                 target="_blank"

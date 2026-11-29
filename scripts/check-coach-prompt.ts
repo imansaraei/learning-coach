@@ -1,6 +1,6 @@
 // Self-check for the coach contract. Run: node scripts/check-coach-prompt.ts
 import assert from 'node:assert/strict';
-import { buildGeminiBody, parseGeminiResponse, MAX_READER_TURNS, type CoachRequest } from '../src/services/coachPrompt.ts';
+import { buildGeminiBody, parseGeminiResponse, classifyCoachFailure, MAX_READER_TURNS, type CoachRequest } from '../src/services/coachPrompt.ts';
 
 const base: CoachRequest = {
   book: { titleFa: 'کتاب', authorFa: 'نویسنده' },
@@ -68,5 +68,12 @@ r = parseGeminiResponse(
   { ...base, nextChapter: null }
 );
 assert.equal(r.next_chapter_bridge, undefined);
+
+// Failures map to what the reader is told.
+assert.equal(classifyCoachFailure(429), 'quota');
+assert.equal(classifyCoachFailure(400, '{"error":{"message":"API key not valid. Please pass a valid API key."}}'), 'invalid_key');
+assert.equal(classifyCoachFailure(400, '{"error":{"message":"Invalid JSON payload"}}'), 'unavailable');
+assert.equal(classifyCoachFailure(403), 'invalid_key');
+assert.equal(classifyCoachFailure(500), 'unavailable');
 
 console.log('coach prompt checks passed');

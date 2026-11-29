@@ -83,4 +83,4 @@ API directly with a user key (dropping the `@google/genai` dependency).
 
 ## Needs the owner
 
-Set `GEMINI_API_KEY` for the Cloudflare Pages project (production and preview).
+Each reader brings their own Gemini key (Settings). The server does not use a shared key (changed 2026-11-29).
