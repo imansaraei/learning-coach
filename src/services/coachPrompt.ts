@@ -128,14 +128,25 @@ export function geminiUrl(apiKey: string): string {
 }
 
 /**
- * The model sometimes ends `reply` with the same question it returns in `question`,
- * so the reader sees it twice. Drop question sentences from the reply; keep the reply
- * as-is if that would leave nothing.
+ * The model sometimes ends `reply` with a question: either the same one it returns in
+ * `question` (the reader would see it twice) or the main question, with `question`
+ * holding only an example. Move trailing questions out of the reply into the question,
+ * dropping exact repeats. A reply that is only questions stays as it is.
  */
-function stripQuestions(reply: string): string {
+function separateQuestions(reply: string, question: string): { reply: string; question: string } {
   const sentences = reply.match(/[^.!?؟]+[.!?؟]*/g) || [reply];
-  const kept = sentences.filter((s) => !/[?؟]\s*$/.test(s)).join('').trim();
-  return kept || reply;
+  let split = sentences.length;
+  while (split > 0 && /[?؟]\s*$/.test(sentences[split - 1])) split--;
+  if (split === 0 || split === sentences.length) return { reply, question };
+
+  const moved = sentences
+    .slice(split)
+    .map((s) => s.trim())
+    .filter((s) => !question.includes(s));
+  return {
+    reply: sentences.slice(0, split).join('').trim(),
+    question: [...moved, question].join(' ')
+  };
 }
 
 /** Turns Gemini's raw response into a CoachReply, enforcing the turn cap. */
@@ -148,10 +159,13 @@ export function parseGeminiResponse(raw: any, req: CoachRequest): CoachReply {
   const forceComplete = readerTurnCount(req.conversation) >= MAX_READER_TURNS;
   const complete = Boolean(parsed.chapter_complete) || forceComplete || !parsed.question?.trim();
   const lastReader = [...req.conversation].reverse().find((t) => t.role === 'reader')?.text || '';
-  const question = complete ? undefined : parsed.question?.trim();
+  const rawQuestion = complete ? undefined : parsed.question?.trim();
+  const { reply, question } = rawQuestion
+    ? separateQuestions(parsed.reply.trim(), rawQuestion)
+    : { reply: parsed.reply.trim(), question: undefined };
 
   return {
-    reply: question ? stripQuestions(parsed.reply.trim()) : parsed.reply.trim(),
+    reply,
     question,
     chapter_complete: complete,
     chapter_summary: complete ? parsed.chapter_summary?.trim() || undefined : undefined,

@@ -26,6 +26,19 @@ r = parseGeminiResponse(
   base
 );
 assert.equal(r.reply, 'این یک قضاوت است. بیایید ببینیم دوربین چه ثبت می‌کند.');
+assert.equal(r.question, 'دقیقاً کجا هستید و چه ساعتی است؟');
+
+// The main question at the end of the reply moves into the question, before the example (seen live).
+r = parseGeminiResponse(
+  gemini({
+    reply: 'بیایید موقعیت را مثل دوربین ثبت کنیم. معمولاً کجا و کی گوشی را برمی‌دارید؟',
+    question: 'مثلاً بعد از ناهار یا قبل از خواب؟',
+    chapter_complete: false
+  }),
+  base
+);
+assert.equal(r.reply, 'بیایید موقعیت را مثل دوربین ثبت کنیم.');
+assert.equal(r.question, 'معمولاً کجا و کی گوشی را برمی‌دارید؟ مثلاً بعد از ناهار یا قبل از خواب؟');
 
 // A reply that is only a question stays as it is.
 r = parseGeminiResponse(gemini({ reply: 'کی؟', question: 'کجا؟', chapter_complete: false }), base);
